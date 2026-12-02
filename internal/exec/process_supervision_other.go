@@ -11,4 +11,6 @@ import (
 func ConfigureAgentCommand(_ *stdexec.Cmd, _ AgentProcessSupervision) {}
 
 // ReapCanceledAgentGroup is a no-op on platforms without Unix process groups.
-func ReapCanceledAgentGroup(_ context.Context, _ *stdexec.Cmd, _ AgentProcessSupervision) {}
+func ReapCanceledAgentGroup(_ context.Context, _ *stdexec.Cmd, _ AgentProcessSupervision) error {
+	return nil
+}

@@ -261,14 +261,16 @@ func (r *realProcessRunner) RunShell(cmd string, captureStdout bool, workdir str
 	return iexec.ProcessResult{ExitCode: exitCode}, nil
 }
 
-func (r *realProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.ProcessResult, error) {
+func (r *realProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexec.ProcessResult, runErr error) {
 	ctx := options.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204 -- CLI runner launches agent processes by design
 	iexec.ConfigureAgentCommand(c, options.Supervision)
-	defer iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision)
+	defer func() {
+		runErr = errors.Join(runErr, iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision))
+	}()
 	c.Stderr = os.Stderr
 	c.Env = iexec.BuildAgentEnvironment(agentRunnerCommandEnv(), options.DropEnv, options.Env)
 	if options.Workdir != "" {

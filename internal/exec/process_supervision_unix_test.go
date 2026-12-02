@@ -79,3 +79,37 @@ func waitForChildPID(t *testing.T, path string) int {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestReapCanceledAgentGroupReportsSurvivingGroup(t *testing.T) {
+	original := signalProcess
+	defer func() { signalProcess = original }()
+	signalProcess = func(int, syscall.Signal) error { return nil }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}
+
+	err := ReapCanceledAgentGroup(ctx, command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: 20 * time.Millisecond})
+
+	if !errors.Is(err, ErrAgentGroupSurvived) || !strings.Contains(err.Error(), "4242") {
+		t.Fatalf("error = %v, want surviving process group 4242", err)
+	}
+}
+
+type survivingGroupRunner struct{ mockRunner }
+
+func (*survivingGroupRunner) RunAgent(*AgentProcessOptions) (ProcessResult, error) {
+	return ProcessResult{Started: true}, errors.Join(ErrRunInterrupted, ErrAgentGroupSurvived)
+}
+
+func TestInterruptedAgentLogsSurvivingGroup(t *testing.T) {
+	log := &mockLogger{}
+
+	outcome, _, _, crashed, _ := runHeadlessAgentProcess(&survivingGroupRunner{}, nil, &AgentProcessOptions{Context: context.Background()}, log)
+
+	if outcome != OutcomeAborted || crashed {
+		t.Fatalf("outcome = %s crashed = %t, want aborted", outcome, crashed)
+	}
+	if got := strings.Join(log.lines, "\n"); !strings.Contains(got, ErrAgentGroupSurvived.Error()) {
+		t.Fatalf("log = %q, want the surviving group", got)
+	}
+}

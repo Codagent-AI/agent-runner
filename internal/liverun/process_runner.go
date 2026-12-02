@@ -417,14 +417,16 @@ func (r *tuiProcessRunner) RunShell(cmd string, captureStdout bool, workdir stri
 // RunAgent runs an agent CLI process, streaming output to the TUI and persisting
 // raw bytes to output files. Interactive steps bypass this path entirely and
 // hand the user's terminal directly to the agent CLI.
-func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.ProcessResult, error) {
+func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexec.ProcessResult, runErr error) {
 	ctx := options.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204
 	iexec.ConfigureAgentCommand(c, options.Supervision)
-	defer iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision)
+	defer func() {
+		runErr = errors.Join(runErr, iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision))
+	}()
 	c.Env = iexec.BuildAgentEnvironment(os.Environ(), options.DropEnv, options.Env)
 	if options.Workdir != "" {
 		c.Dir = filepath.Clean(options.Workdir) // #nosec G304

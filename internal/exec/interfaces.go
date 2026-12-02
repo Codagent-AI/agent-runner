@@ -93,6 +93,10 @@ func BuildAgentEnvironment(base, drop, additions []string) []string {
 // invocation. The run stops there and can be resumed.
 var ErrRunInterrupted = errors.New("run interrupted by shutdown signal")
 
+// ErrAgentGroupSurvived reports that a canceled invocation's process group was
+// still present after forced cleanup.
+var ErrAgentGroupSurvived = errors.New("agent process group survived forced cleanup")
+
 // ProcessRunner abstracts process spawning for testability.
 type ProcessRunner interface {
 	RunShell(cmd string, captureStdout bool, workdir string) (ProcessResult, error)

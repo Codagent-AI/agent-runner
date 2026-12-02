@@ -52,8 +52,24 @@ func TestHeadlessRunShutdownSignalsTerminateAgentProcessGroup(t *testing.T) {
 	runnerBin := filepath.Join(buildDir, "agent-runner")
 	buildAgentRunner(t, findRepoRoot(t), runnerBin)
 
-	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
-		t.Run(sig.String(), func(t *testing.T) {
+	for _, tt := range []struct {
+		sig          syscall.Signal
+		externalUser bool
+	}{
+		{sig: syscall.SIGTERM},
+		{sig: syscall.SIGINT},
+		{sig: syscall.SIGHUP},
+		{sig: syscall.SIGTERM, externalUser: true},
+	} {
+		name, workflow, args := tt.sig.String(), shutdownWorkflow, []string{"--headless"}
+		if tt.externalUser {
+			name += " external user"
+			workflow = strings.Replace(workflow, "    mode: autonomous\n", "    mode: interactive\n", 1)
+		}
+		t.Run(name, func(t *testing.T) {
+			if tt.externalUser {
+				args = []string{"--external-user", t.TempDir()}
+			}
 			project, err := filepath.EvalSymlinks(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -62,11 +78,11 @@ func TestHeadlessRunShutdownSignalsTerminateAgentProcessGroup(t *testing.T) {
 			binDir := t.TempDir()
 			pidFile := filepath.Join(t.TempDir(), "agent.pid")
 			writeShutdownFixture(t, filepath.Join(binDir, "claude"), shutdownFakeAgent, 0o755)
-			writeShutdownFixture(t, filepath.Join(project, ".agent-runner", "workflows", "shutdown-signal-v1.0.yaml"), shutdownWorkflow, 0o600)
+			writeShutdownFixture(t, filepath.Join(project, ".agent-runner", "workflows", "shutdown-signal-v1.0.yaml"), workflow, 0o600)
 			writeShutdownFixture(t, filepath.Join(project, ".agent-runner", "config.yaml"), shutdownConfig, 0o600)
 
 			var out bytes.Buffer
-			cmd := exec.Command(runnerBin, "--headless", "shutdown-signal")
+			cmd := exec.Command(runnerBin, append(args, "shutdown-signal")...)
 			cmd.Dir = project
 			cmd.Env = smokeCommandEnv(os.Environ(),
 				"AGENT_RUNNER_NO_TUI=1",
@@ -87,7 +103,7 @@ func TestHeadlessRunShutdownSignalsTerminateAgentProcessGroup(t *testing.T) {
 				_ = cmd.Process.Kill()
 				_ = syscall.Kill(-pgid, syscall.SIGKILL)
 			})
-			if err := cmd.Process.Signal(sig); err != nil {
+			if err := cmd.Process.Signal(tt.sig); err != nil {
 				t.Fatalf("signal runner: %v", err)
 			}
 
@@ -109,6 +125,9 @@ func TestHeadlessRunShutdownSignalsTerminateAgentProcessGroup(t *testing.T) {
 			var exitErr *exec.ExitError
 			if !errors.As(waitErr, &exitErr) || exitErr.ExitCode() != 1 {
 				t.Fatalf("runner exit = %v, want a handled exit with code 1\n%s", waitErr, out.String())
+			}
+			if !strings.Contains(out.String(), "workflow stopped") {
+				t.Fatalf("interrupted step did not stop the workflow\n%s", out.String())
 			}
 			if _, err := os.Stat(filepath.Join(project, "after-step-ran")); !os.IsNotExist(err) {
 				t.Fatalf("run continued past the interrupted step\n%s", out.String())

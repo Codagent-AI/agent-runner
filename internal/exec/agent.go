@@ -1019,6 +1019,9 @@ func runHeadlessAgentProcess(runner ProcessRunner, adapter cli.Adapter, options 
 			runErr = nil
 		}
 	}
+	if errors.Is(runErr, ErrAgentGroupSurvived) {
+		log.Errorf("  %v\n", runErr)
+	}
 	if errors.Is(runErr, ErrRunInterrupted) {
 		return OutcomeAborted, result, result.Started, false, runErr
 	}

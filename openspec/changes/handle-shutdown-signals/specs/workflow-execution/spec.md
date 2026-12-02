@@ -14,7 +14,7 @@ While an agent invocation is active in a headless run, Agent Runner SHALL handle
 
 ### Requirement: Shutdown waits for agent process groups
 
-A canceled invocation's process group SHALL receive `SIGTERM`, then `SIGKILL` if it outlives the termination grace period. Agent Runner MUST NOT exit before this cleanup finishes. Descendants that create a separate session are not covered.
+A canceled invocation's process group SHALL receive `SIGTERM`, then `SIGKILL` if it outlives the termination grace period. Agent Runner MUST NOT exit before the group is gone or a bounded wait after `SIGKILL` expires, and SHALL report a group that survives that wait. Descendants that create a separate session are not covered.
 
 #### Scenario: Agent exits on termination
 - **WHEN** the agent CLI and its process group exit after `SIGTERM`
@@ -23,6 +23,10 @@ A canceled invocation's process group SHALL receive `SIGTERM`, then `SIGKILL` if
 #### Scenario: Descendant ignores termination
 - **WHEN** a process in the agent's process group ignores `SIGTERM`
 - **THEN** Agent Runner kills the group after the termination grace period and only then exits
+
+#### Scenario: Group survives forced cleanup
+- **WHEN** a process group still exists after the bounded wait that follows `SIGKILL`
+- **THEN** Agent Runner reports the surviving process group and keeps the interrupted outcome
 
 ### Requirement: Interrupted runs stop and stay resumable
 

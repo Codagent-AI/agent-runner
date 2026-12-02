@@ -5,6 +5,7 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	stdexec "os/exec"
 	"syscall"
@@ -41,29 +42,36 @@ func ConfigureAgentCommand(command *stdexec.Cmd, supervision AgentProcessSupervi
 	}
 }
 
+// signalProcess is a test seam: a group that survives SIGKILL cannot be staged.
+var signalProcess = syscall.Kill
+
 // ReapCanceledAgentGroup blocks until a canceled invocation's process group is
 // gone. The direct child can exit while descendants are still running, so it
-// terminates the group, waits out the grace period, and then forces it. Call it
-// after the command has been waited on; it does nothing without a cancellation.
-func ReapCanceledAgentGroup(ctx context.Context, command *stdexec.Cmd, supervision AgentProcessSupervision) {
+// terminates the group, waits out the grace period, and then forces it. A group
+// that outlives the bounded wait after SIGKILL is reported. Call it after the
+// command has been waited on; it does nothing without a cancellation.
+func ReapCanceledAgentGroup(ctx context.Context, command *stdexec.Cmd, supervision AgentProcessSupervision) error {
 	if ctx.Err() == nil || command == nil || command.Process == nil || !supervision.ProcessGroup {
-		return
+		return nil
 	}
 	processGroupID := command.Process.Pid
 	if processGroupExitsAfter(processGroupID, syscall.SIGTERM, terminationGrace(supervision)) {
-		return
+		return nil
 	}
-	processGroupExitsAfter(processGroupID, syscall.SIGKILL, time.Second)
+	if processGroupExitsAfter(processGroupID, syscall.SIGKILL, time.Second) {
+		return nil
+	}
+	return fmt.Errorf("%w: process group %d", ErrAgentGroupSurvived, processGroupID)
 }
 
 func processGroupExitsAfter(processGroupID int, signal syscall.Signal, wait time.Duration) bool {
-	if errors.Is(syscall.Kill(-processGroupID, signal), syscall.ESRCH) {
+	if errors.Is(signalProcess(-processGroupID, signal), syscall.ESRCH) {
 		return true
 	}
 	deadline := time.Now().Add(wait)
 	for time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
-		if errors.Is(syscall.Kill(-processGroupID, 0), syscall.ESRCH) {
+		if errors.Is(signalProcess(-processGroupID, 0), syscall.ESRCH) {
 			return true
 		}
 	}
