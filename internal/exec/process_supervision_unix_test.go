@@ -35,7 +35,7 @@ func TestConfigureAgentCommandCancellationKillsTermIgnoringDescendant(t *testing
 	workdir := t.TempDir()
 	command := stdexec.CommandContext(ctx, "sh", "-c", `trap '' TERM; sh -c 'trap "" TERM; echo $$ > child.pid; while :; do sleep 1; done' & wait`)
 	command.Dir = workdir
-	ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: 50 * time.Millisecond})
+	supervisor := ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: 50 * time.Millisecond})
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +45,9 @@ func TestConfigureAgentCommandCancellationKillsTermIgnoringDescendant(t *testing
 	cancel()
 	if err := command.Wait(); err == nil {
 		t.Fatal("canceled command returned no error")
+	}
+	if err := supervisor.ReapCanceled(ctx); err != nil {
+		t.Fatal(err)
 	}
 
 	deadline := time.Now().Add(time.Second)
@@ -214,27 +217,20 @@ func TestReapCanceledKeepsCancellationGraceDeadline(t *testing.T) {
 	}
 }
 
-func TestReapCanceledStopsCancellationKillTimer(t *testing.T) {
-	var terms atomic.Int32
-	sent := recordSignals(t, func() bool { return terms.Load() > 0 })
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
+func TestCancelLeavesSIGKILLToReaping(t *testing.T) {
+	sent := recordSignals(t, func() bool { return false })
 	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}
-	grace := 50 * time.Millisecond
-	supervisor := ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: grace})
+	grace := 20 * time.Millisecond
+	ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: grace})
 
 	if err := command.Cancel(); err != nil {
 		t.Fatal(err)
 	}
-	terms.Add(1)
-	if err := supervisor.ReapCanceled(ctx); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(3 * grace)
+	time.Sleep(5 * grace)
 
-	// The process group ID may be reused once the group is gone, so no
-	// SIGKILL may follow a successful reap.
+	// Only reaping may escalate: it alone knows whether the group is gone, and
+	// a process-group ID may be reused once it is.
 	if got := countSignals(sent(), syscall.SIGKILL); got != 0 {
-		t.Fatalf("SIGKILL sent %d times after the group was reaped, want 0", got)
+		t.Fatalf("cancellation sent SIGKILL %d times, want 0", got)
 	}
 }

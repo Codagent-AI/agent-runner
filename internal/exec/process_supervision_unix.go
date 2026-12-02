@@ -20,8 +20,7 @@ type AgentGroupSupervisor struct {
 	grace   time.Duration
 
 	mu           sync.Mutex
-	termDeadline time.Time   // zero until the group has been sent SIGTERM
-	killTimer    *time.Timer // escalates a cancellation that is never reaped
+	termDeadline time.Time // zero until the group has been sent SIGTERM
 }
 
 // ConfigureAgentCommand gives one invocation its own process group and makes
@@ -53,9 +52,6 @@ func (s *AgentGroupSupervisor) cancel() error {
 	if err == nil {
 		s.mu.Lock()
 		s.termDeadline = time.Now().Add(s.grace)
-		s.killTimer = time.AfterFunc(s.grace, func() {
-			_ = signalProcess(-processGroupID, syscall.SIGKILL)
-		})
 		s.mu.Unlock()
 	}
 	return err
@@ -68,10 +64,10 @@ var signalProcess = syscall.Kill
 // direct child can exit while descendants are still running, so it terminates
 // the group unless cancellation already did, waits out the grace period that
 // SIGTERM started, and then forces it. A group that outlives the bounded wait
-// after SIGKILL is reported. It takes over escalation from cancellation, whose
-// delayed SIGKILL could otherwise hit a reused process-group ID after the group
-// is gone. Call it after the command has been waited on; it does nothing
-// without a cancellation.
+// after SIGKILL is reported. Cancellation only sends SIGTERM: escalation lives
+// here alone, because only reaping knows whether the group is gone, and a
+// process-group ID may be reused once it is. Call it after the command has been
+// waited on; it does nothing without a cancellation.
 func (s *AgentGroupSupervisor) ReapCanceled(ctx context.Context) error {
 	if s == nil || ctx.Err() == nil || s.command.Process == nil {
 		return nil
@@ -79,9 +75,6 @@ func (s *AgentGroupSupervisor) ReapCanceled(ctx context.Context) error {
 	processGroupID := s.command.Process.Pid
 	s.mu.Lock()
 	termDeadline := s.termDeadline
-	if s.killTimer != nil {
-		s.killTimer.Stop()
-	}
 	s.mu.Unlock()
 	if termDeadline.IsZero() {
 		if errors.Is(signalProcess(-processGroupID, syscall.SIGTERM), syscall.ESRCH) {

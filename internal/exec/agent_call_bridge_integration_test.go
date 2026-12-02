@@ -35,7 +35,7 @@ func (r *scriptCallRunner) RunAgent(o *AgentProcessOptions) (ProcessResult, erro
 	cmd := stdexec.CommandContext(o.Context, r.script, o.Args...)
 	cmd.Dir = o.Workdir
 	cmd.Env = BuildAgentEnvironment(os.Environ(), o.DropEnv, o.Env)
-	ConfigureAgentCommand(cmd, o.Supervision)
+	supervisor := ConfigureAgentCommand(cmd, o.Supervision)
 	var stdout, stderr bytes.Buffer
 	out, errout := io.Discard, io.Discard
 	if o.StdoutWrapper != nil {
@@ -51,6 +51,7 @@ func (r *scriptCallRunner) RunAgent(o *AgentProcessOptions) (ProcessResult, erro
 	}
 	o.NotifyStarted()
 	err := cmd.Wait()
+	err = errors.Join(err, supervisor.ReapCanceled(o.Context))
 	if closer, ok := out.(io.Closer); ok {
 		_ = closer.Close()
 	}
