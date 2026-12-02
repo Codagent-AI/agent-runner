@@ -246,9 +246,30 @@ func TestInvokeAgentKeepsCursorAliveWhenResultArrives(t *testing.T) {
 	}
 }
 
+func TestInvokeAgentKeepsInterruptionOverCursorStall(t *testing.T) {
+	const stdout = `{"type":"thinking","subtype":"completed"}` + "\n"
+	adapter := &cli.CursorAdapter{}
+	adapter.SetResultStallGrace(15 * time.Millisecond)
+	runner := &hangingCursorRunner{stdout: stdout, interruptedDuringCleanup: true}
+
+	got, err := InvokeAgent(&AgentInvocation{
+		Context: context.Background(), Adapter: adapter, Args: []string{"agent"},
+		InvocationContext: cli.ContextAutonomousHeadless, CLI: "cursor",
+	}, runner, &mockLogger{})
+	if !errors.Is(err, ErrRunInterrupted) {
+		t.Fatalf("InvokeAgent() error = %v, want run interrupted", err)
+	}
+	if got.Outcome != OutcomeAborted || got.Crashed {
+		t.Fatalf("InvokeAgent() result = %#v, want aborted without crash", got)
+	}
+}
+
 type hangingCursorRunner struct {
 	stdout         string
 	exitAfterWrite bool
+	// interruptedDuringCleanup reports a shutdown signal that arrived while
+	// the stalled agent's process group was being cleaned up.
+	interruptedDuringCleanup bool
 }
 
 func (*hangingCursorRunner) RunShell(string, bool, string) (ProcessResult, error) {
@@ -273,7 +294,11 @@ func (r *hangingCursorRunner) RunAgent(options *AgentProcessOptions) (ProcessRes
 	}
 	select {
 	case <-options.Context.Done():
-		return ProcessResult{Started: true, ExitCode: -1, Stdout: r.stdout}, context.Cause(options.Context)
+		err := context.Cause(options.Context)
+		if r.interruptedDuringCleanup {
+			err = errors.Join(ErrRunInterrupted, err)
+		}
+		return ProcessResult{Started: true, ExitCode: -1, Stdout: r.stdout}, err
 	case <-time.After(3 * time.Second):
 		return ProcessResult{Started: true, ExitCode: -1, Stdout: r.stdout}, errors.New("cursor child was left running")
 	}

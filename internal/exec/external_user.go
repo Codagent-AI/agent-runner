@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/codagent/agent-runner/internal/audit"
@@ -24,7 +22,7 @@ import (
 )
 
 func executeExternalUser(step *model.Step, ctx *model.ExecutionContext, runner ProcessRunner, log Logger, adapter cli.Adapter, profile *config.ResolvedAgent, args, spawnEnv []string, cliName, sessionID string, isResume bool, prefix string, startTime time.Time, handler *AgentCallHandler, onStarted func()) (StepOutcome, error) {
-	runCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	runCtx, stop := ShutdownSignalContext()
 	defer stop()
 	result := AgentInvocationResult{Outcome: OutcomeFailed, Usage: defaultAgentUsage(cliName, true)}
 	finish := func(err error) (StepOutcome, error) {

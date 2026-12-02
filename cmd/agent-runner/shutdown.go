@@ -3,26 +3,10 @@ package main
 import (
 	"context"
 	"errors"
-	"os"
-	"os/signal"
 	"sync"
-	"syscall"
 
 	iexec "github.com/codagent/agent-runner/internal/exec"
 )
-
-// shutdownSignalContext returns a context canceled by SIGTERM, SIGINT, or
-// SIGHUP. A signal the parent chose to ignore (nohup, a background job) stays
-// ignored.
-func shutdownSignalContext(parent context.Context) (context.Context, context.CancelFunc) {
-	signals := []os.Signal{syscall.SIGTERM}
-	for _, sig := range []os.Signal{os.Interrupt, syscall.SIGHUP} {
-		if !signal.Ignored(sig) {
-			signals = append(signals, sig)
-		}
-	}
-	return signal.NotifyContext(parent, signals...)
-}
 
 // agentShutdown cancels a headless run's agent invocations on a shutdown
 // signal. Signals are captured only while an agent is running, so they keep
@@ -66,7 +50,7 @@ func (s *agentShutdown) begin() (context.Context, bool) {
 		return nil, false
 	}
 	if s.signals == nil {
-		s.signals, s.stop = shutdownSignalContext(context.Background())
+		s.signals, s.stop = iexec.ShutdownSignalContext()
 		s.drained = make(chan struct{})
 	}
 	s.active++
