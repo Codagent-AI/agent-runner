@@ -267,9 +267,9 @@ func (r *realProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexe
 		ctx = context.Background()
 	}
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204 -- CLI runner launches agent processes by design
-	iexec.ConfigureAgentCommand(c, options.Supervision)
+	supervisor := iexec.ConfigureAgentCommand(c, options.Supervision)
 	defer func() {
-		runErr = errors.Join(runErr, iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision))
+		runErr = errors.Join(runErr, supervisor.ReapCanceled(ctx))
 	}()
 	c.Stderr = os.Stderr
 	c.Env = iexec.BuildAgentEnvironment(agentRunnerCommandEnv(), options.DropEnv, options.Env)

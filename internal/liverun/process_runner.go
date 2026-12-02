@@ -423,9 +423,9 @@ func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexec
 		ctx = context.Background()
 	}
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204
-	iexec.ConfigureAgentCommand(c, options.Supervision)
+	supervisor := iexec.ConfigureAgentCommand(c, options.Supervision)
 	defer func() {
-		runErr = errors.Join(runErr, iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision))
+		runErr = errors.Join(runErr, supervisor.ReapCanceled(ctx))
 	}()
 	c.Env = iexec.BuildAgentEnvironment(os.Environ(), options.DropEnv, options.Env)
 	if options.Workdir != "" {
