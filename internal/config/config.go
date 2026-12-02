@@ -65,6 +65,45 @@ type Config struct {
 	Profiles              map[string]*ProfileSet
 	ActiveAgents          map[string]*Agent
 	Deprecations          []Deprecation
+	// PinnedAgents fixes the provider (CLI) and model that Resolve returns for
+	// the named roles, regardless of the active profile's current values. It
+	// is set when resuming a run that recorded its effective agents.
+	PinnedAgents map[string]PinnedAgent
+}
+
+// PinnedAgent is a provider and model recorded for one agent role.
+type PinnedAgent struct {
+	CLI   string
+	Model string
+}
+
+// WithPinnedAgents returns a copy of c whose Resolve reports the pinned
+// provider and model for each listed role. c itself is not modified.
+func (c *Config) WithPinnedAgents(pins map[string]PinnedAgent) *Config {
+	clone := *c
+	clone.PinnedAgents = make(map[string]PinnedAgent, len(pins))
+	for name, pin := range pins {
+		clone.PinnedAgents[name] = pin
+	}
+	return &clone
+}
+
+// EffectiveAgents resolves every role in the active profile set and returns
+// its provider and model. Roles that fail to resolve are omitted, since they
+// cannot run either way.
+func (c *Config) EffectiveAgents() map[string]PinnedAgent {
+	if len(c.ActiveAgents) == 0 {
+		return nil
+	}
+	out := make(map[string]PinnedAgent, len(c.ActiveAgents))
+	for name := range c.ActiveAgents {
+		resolved, err := c.Resolve(name)
+		if err != nil {
+			continue
+		}
+		out[name] = PinnedAgent{CLI: resolved.CLI, Model: resolved.Model}
+	}
+	return out
 }
 
 // ProfileSource identifies how the selected profile set was chosen.
@@ -618,6 +657,10 @@ func (c *Config) Resolve(name string) (*ResolvedAgent, error) {
 		if a.SystemPrompt != "" {
 			ra.SystemPrompt = a.SystemPrompt
 		}
+	}
+	if pin, ok := c.PinnedAgents[canonicalName]; ok {
+		ra.CLI = pin.CLI
+		ra.Model = pin.Model
 	}
 	return ra, nil
 }

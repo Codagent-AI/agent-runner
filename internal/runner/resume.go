@@ -45,6 +45,7 @@ func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
 	}
 
 	profileOverride := resumeProfileOverride(opts.ProfileOverride, state.ProfileSet)
+	profileAgents := resumeProfileAgents(opts.ProfileOverride, state.ProfileAgents)
 
 	workflow, err := loadRecordedWorkflow(state.WorkflowFile)
 	if err != nil {
@@ -128,6 +129,7 @@ func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
 		UIStepHandler:          opts.UIStepHandler,
 		ProfileStore:           opts.ProfileStore,
 		ProfileOverride:        profileOverride,
+		ProfileAgents:          profileAgents,
 	}
 
 	return PrepareRun(&workflow, state.Params, resumeOpts)
@@ -155,6 +157,16 @@ func resumeProfileOverride(override config.ProfileOverride, recorded string) con
 		return config.ProfileOverride{Name: recorded, Origin: config.OriginState}
 	}
 	return override
+}
+
+// resumeProfileAgents returns the recorded provider and model pins to apply on
+// resume. An explicit profile override (anything but the state file's own
+// profile set) re-resolves agents from current configuration instead.
+func resumeProfileAgents(override config.ProfileOverride, recorded map[string]model.AgentProfilePin) map[string]model.AgentProfilePin {
+	if override.Name != "" && override.Origin != config.OriginState {
+		return nil
+	}
+	return recorded
 }
 
 type restoredResumeContext struct {
