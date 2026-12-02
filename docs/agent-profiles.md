@@ -137,6 +137,20 @@ The selected profile set is recorded with the run. A later `--resume` without
 `--profile` continues with that recorded set even if `active_profile` has
 changed; an explicit `--profile` on resume replaces it for the remaining steps.
 
+The run also records the effective `cli` and `model` of every agent role in
+that set. A later `--resume` without `--profile` keeps using those, even if the
+profile set was edited while the run was interrupted, so editing a role's `cli`
+or `model` does not change the provider or model of the remaining steps. A
+step-level `cli` or `model` override is not recorded; each step applies its own
+overrides as usual. Other agent fields, and roles added to the set after the
+run started, come from current configuration. A role removed from the set after
+the run started cannot be resolved, so a step that uses it fails on resume with
+`agent "<role>" not found in active profile`. An explicit
+`--profile` on resume discards the recorded values and uses the named set as it
+is configured now. Runs recorded before this was introduced have no recorded
+values; resuming them resolves the recorded profile set from current
+configuration.
+
 Every run resolves a profile set, including workflows made only of shell steps.
 That means a malformed config file fails any run, not just runs that reference
 agents. A missing config file is fine; the built-in defaults supply `default`.
