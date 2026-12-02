@@ -191,6 +191,50 @@ func TestResumeFailsWhenRecordedRoleWasRemovedFromProfile(t *testing.T) {
 	}
 }
 
+func TestFailedResumeKeepsPinForRoleRemovedFromProfile(t *testing.T) {
+	sessionDir, _ := interruptPinnedRun(t)
+	statePath := filepath.Join(sessionDir, "state.json")
+	sessionID := savedSessionID(t, sessionDir)
+
+	// The implementor role is removed, so this resume fails and rewrites state.
+	handle, err := PrepareResume(statePath, &Options{
+		ProfileStore: &config.Config{
+			ResolvedProfile: "work",
+			ActiveAgents: map[string]*config.Agent{
+				"reviewer": {DefaultMode: "autonomous", CLI: "codex"},
+			},
+		},
+		ProcessRunner: &mockRunner{}, GlobExpander: &mockGlob{}, Log: &mockLog{},
+	})
+	if err != nil {
+		t.Fatalf("first PrepareResume() error = %v", err)
+	}
+	if result := ExecuteFromHandle(handle, nil); result != ResultFailed {
+		t.Fatalf("first resumed result = %q, want failure", result)
+	}
+
+	// The role is restored with a different provider. The saved session must
+	// still resume with the provider that created it.
+	resumed := &mockRunner{}
+	handle, err = PrepareResume(statePath, &Options{
+		ProfileStore:  implementorProfiles("codex", "gpt-5.2"),
+		ProcessRunner: resumed, GlobExpander: &mockGlob{}, Log: &mockLog{},
+	})
+	if err != nil {
+		t.Fatalf("second PrepareResume() error = %v", err)
+	}
+	if result := ExecuteFromHandle(handle, nil); result != ResultSuccess {
+		t.Fatalf("second resumed result = %q, want success", result)
+	}
+	calls := agentCallsOf(resumed)
+	if len(calls) == 0 {
+		t.Fatal("second resume launched no agent")
+	}
+	if polish := calls[0]; polish[0] != "claude" || !containsSeq(polish, "--resume", sessionID) {
+		t.Fatalf("polish args = %q, want claude --resume with the saved session", polish)
+	}
+}
+
 func TestNewRunUsesUpdatedProfile(t *testing.T) {
 	interruptPinnedRun(t)
 	workflowPath := writeWorkflowFile(t, t.TempDir(), "pinned-v1.0.yaml", pinnedProfileWorkflow)

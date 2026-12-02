@@ -89,13 +89,17 @@ func (c *Config) WithPinnedAgents(pins map[string]PinnedAgent) *Config {
 }
 
 // EffectiveAgents resolves every role in the active profile set and returns
-// its provider and model. Roles that fail to resolve are omitted, since they
-// cannot run either way.
+// its provider and model. Existing pins are kept, including for roles that no
+// longer resolve, so a failed resume cannot drop them. Unpinned roles that
+// fail to resolve are omitted, since they cannot run either way.
 func (c *Config) EffectiveAgents() map[string]PinnedAgent {
-	if len(c.ActiveAgents) == 0 {
+	if len(c.ActiveAgents) == 0 && len(c.PinnedAgents) == 0 {
 		return nil
 	}
-	out := make(map[string]PinnedAgent, len(c.ActiveAgents))
+	out := make(map[string]PinnedAgent, len(c.ActiveAgents)+len(c.PinnedAgents))
+	for name, pin := range c.PinnedAgents {
+		out[name] = pin
+	}
 	for name := range c.ActiveAgents {
 		resolved, err := c.Resolve(name)
 		if err != nil {
