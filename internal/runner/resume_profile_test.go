@@ -2,6 +2,8 @@ package runner
 
 import (
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/codagent/agent-runner/internal/config"
@@ -154,6 +156,38 @@ func TestResumeLegacyStateWithoutPersistedAgentsUsesCurrentProfile(t *testing.T)
 	}
 	if got.CLI != "codex" || got.Model != "gpt-5.2" {
 		t.Fatalf("legacy resume resolved %s/%s, want current codex/gpt-5.2", got.CLI, got.Model)
+	}
+}
+
+func TestResumeFailsWhenRecordedRoleWasRemovedFromProfile(t *testing.T) {
+	sessionDir, _ := interruptPinnedRun(t)
+
+	// The implementor role is removed while the run is interrupted. The
+	// recorded provider and model are not enough to run the role, so resume
+	// fails before launching an agent instead of guessing the other fields.
+	resumed := &mockRunner{}
+	log := &mockLog{}
+	handle, err := PrepareResume(filepath.Join(sessionDir, "state.json"), &Options{
+		ProfileStore: &config.Config{
+			ResolvedProfile: "work",
+			ActiveAgents: map[string]*config.Agent{
+				"reviewer": {DefaultMode: "autonomous", CLI: "codex"},
+			},
+		},
+		ProcessRunner: resumed, GlobExpander: &mockGlob{}, Log: log,
+	})
+	if err != nil {
+		t.Fatalf("PrepareResume() error = %v", err)
+	}
+	if result := ExecuteFromHandle(handle, nil); result != ResultFailed {
+		t.Fatalf("resumed result = %q, want failure", result)
+	}
+	if calls := agentCallsOf(resumed); len(calls) != 0 {
+		t.Fatalf("resumed agent calls = %q, want none", calls)
+	}
+	want := `agent "implementor" not found in active profile`
+	if !slices.ContainsFunc(log.lines, func(line string) bool { return strings.Contains(line, want) }) {
+		t.Fatalf("log lines = %q, want an error containing %q", log.lines, want)
 	}
 }
 
