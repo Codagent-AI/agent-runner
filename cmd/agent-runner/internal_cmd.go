@@ -196,7 +196,7 @@ func handleLaunchIntakeRoute(args []string, stderr io.Writer) int {
 	}
 	if os.Getenv("AGENT_RUNNER_NO_TUI") == "1" {
 		result := runner.ExecuteFromHandle(h, &runner.Options{
-			ProcessRunner: &realProcessRunner{},
+			ProcessRunner: newHeadlessProcessRunner(h.SessionDir),
 			GlobExpander:  &realGlobExpander{},
 			Log:           &realLogger{},
 		})

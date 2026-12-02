@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/codagent/agent-runner/internal/audit"
@@ -24,10 +22,14 @@ import (
 )
 
 func executeExternalUser(step *model.Step, ctx *model.ExecutionContext, runner ProcessRunner, log Logger, adapter cli.Adapter, profile *config.ResolvedAgent, args, spawnEnv []string, cliName, sessionID string, isResume bool, prefix string, startTime time.Time, handler *AgentCallHandler, onStarted func()) (StepOutcome, error) {
-	runCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	runCtx, stop := ShutdownSignalContext()
 	defer stop()
 	result := AgentInvocationResult{Outcome: OutcomeFailed, Usage: defaultAgentUsage(cliName, true)}
 	finish := func(err error) (StepOutcome, error) {
+		// A shutdown signal stops the run, whichever wait it ended.
+		if runCtx.Err() != nil || errors.Is(err, ErrRunInterrupted) {
+			err = errors.Join(ErrRunInterrupted, err)
+		}
 		return finishExternalUserStep(&result, err, step, ctx, log, cliName, sessionID, isResume, prefix, startTime, handler)
 	}
 	server, err := controlServerForContext(ctx)
@@ -333,6 +335,10 @@ func finishExternalUserStep(result *AgentInvocationResult, err error, step *mode
 	if err != nil {
 		result.Outcome = OutcomeFailed
 		result.Stderr = err.Error()
+	}
+	if errors.Is(err, ErrRunInterrupted) {
+		result.Outcome = OutcomeAborted
+		result.Crashed = false
 	}
 	if result.Outcome == OutcomeSuccess {
 		if pending := handler.UncollectedCalls(); len(pending) > 0 {

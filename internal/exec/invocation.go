@@ -156,7 +156,8 @@ func InvokeAgent(input *AgentInvocation, runner ProcessRunner, fallbackLog Logge
 	if launched {
 		processOptions.NotifyStarted()
 	}
-	if cause := context.Cause(ctx); errors.Is(cause, cli.ErrCursorResultStall) {
+	// A shutdown signal during stall cleanup keeps the run interrupted.
+	if cause := context.Cause(ctx); errors.Is(cause, cli.ErrCursorResultStall) && !errors.Is(runErr, ErrRunInterrupted) {
 		runErr = cause
 		outcome = OutcomeFailed
 		crashed = true
