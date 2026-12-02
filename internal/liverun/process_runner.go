@@ -424,6 +424,7 @@ func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.P
 	}
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204
 	iexec.ConfigureAgentCommand(c, options.Supervision)
+	defer iexec.ReapCanceledAgentGroup(ctx, c, options.Supervision)
 	c.Env = iexec.BuildAgentEnvironment(os.Environ(), options.DropEnv, options.Env)
 	if options.Workdir != "" {
 		c.Dir = filepath.Clean(options.Workdir) // #nosec G304

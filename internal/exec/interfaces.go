@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
@@ -87,6 +88,10 @@ func BuildAgentEnvironment(base, drop, additions []string) []string {
 	}
 	return append(result, additions...)
 }
+
+// ErrRunInterrupted reports that a shutdown signal canceled an agent
+// invocation. The run stops there and can be resumed.
+var ErrRunInterrupted = errors.New("run interrupted by shutdown signal")
 
 // ProcessRunner abstracts process spawning for testability.
 type ProcessRunner interface {

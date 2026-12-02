@@ -304,6 +304,10 @@ func finishAgentStep(
 	if runErr == nil {
 		publishLastAgentExecution(ctx, prefix, attempt, invocation.Response, callHandler)
 	}
+	// An interrupted run stops cleanly; returning the error would fail it.
+	if errors.Is(runErr, ErrRunInterrupted) {
+		return invocation.Outcome, nil
+	}
 	return invocation.Outcome, runErr
 }
 
@@ -1014,6 +1018,9 @@ func runHeadlessAgentProcess(runner ProcessRunner, adapter cli.Adapter, options 
 			result.ExitCode = 0
 			runErr = nil
 		}
+	}
+	if errors.Is(runErr, ErrRunInterrupted) {
+		return OutcomeAborted, result, result.Started, false, runErr
 	}
 	if runErr != nil {
 		canceled := (errors.Is(runErr, context.Canceled) || errors.Is(runErr, context.DeadlineExceeded)) && !errors.Is(context.Cause(options.Context), cli.ErrCursorResultStall)
