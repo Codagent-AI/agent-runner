@@ -213,3 +213,28 @@ func TestReapCanceledKeepsCancellationGraceDeadline(t *testing.T) {
 		t.Fatalf("reap took %s, want the original grace deadline to be kept", reapedAt.Sub(canceledAt))
 	}
 }
+
+func TestReapCanceledStopsCancellationKillTimer(t *testing.T) {
+	var terms atomic.Int32
+	sent := recordSignals(t, func() bool { return terms.Load() > 0 })
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}
+	grace := 50 * time.Millisecond
+	supervisor := ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: grace})
+
+	if err := command.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	terms.Add(1)
+	if err := supervisor.ReapCanceled(ctx); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * grace)
+
+	// The process group ID may be reused once the group is gone, so no
+	// SIGKILL may follow a successful reap.
+	if got := countSignals(sent(), syscall.SIGKILL); got != 0 {
+		t.Fatalf("SIGKILL sent %d times after the group was reaped, want 0", got)
+	}
+}
