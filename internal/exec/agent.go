@@ -1013,7 +1013,8 @@ func runAgentProcess(runner ProcessRunner, adapter cli.Adapter, options *AgentPr
 func runHeadlessAgentProcess(runner ProcessRunner, adapter cli.Adapter, options *AgentProcessOptions, log Logger) (processOutcome StepOutcome, processResult ProcessResult, launched, crashed bool, processErr error) {
 	// Capture stdout so adapters can parse session IDs from process output.
 	result, runErr := runner.RunAgent(options)
-	if errors.Is(runErr, stdexec.ErrWaitDelay) {
+	// A shutdown signal outranks recovering a completed turn from a wait delay.
+	if errors.Is(runErr, stdexec.ErrWaitDelay) && !errors.Is(runErr, ErrRunInterrupted) {
 		if detector, ok := adapter.(cli.HeadlessCompletionDetector); ok && detector.HasCompletedHeadlessOutput(result.Stdout) {
 			result.ExitCode = 0
 			runErr = nil

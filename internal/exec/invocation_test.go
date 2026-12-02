@@ -180,6 +180,28 @@ func TestInvokeAgentAcceptsCopilotWaitDelayAfterCompleteTerminalOutput(t *testin
 	}
 }
 
+func TestInvokeAgentKeepsShutdownInterruptionOverCopilotWaitDelayRecovery(t *testing.T) {
+	raw := `{"type":"session.task_complete","data":{"summary":"recovered review","success":true}}` + "\n" +
+		`{"type":"result","exitCode":0}` + "\n"
+	runner := &invocationRecordingRunner{
+		options: make(chan AgentProcessOptions, 1),
+		result:  ProcessResult{Started: true, ExitCode: -1, Stdout: raw},
+		err:     errors.Join(ErrRunInterrupted, stdexec.ErrWaitDelay),
+	}
+
+	got, err := InvokeAgent(&AgentInvocation{
+		Context: context.Background(), Adapter: &cli.CopilotAdapter{},
+		Args: []string{"copilot"}, InvocationContext: cli.ContextAutonomousHeadless,
+		CLI: "copilot",
+	}, runner, &mockLogger{})
+	if !errors.Is(err, ErrRunInterrupted) {
+		t.Fatalf("InvokeAgent() error = %v, want ErrRunInterrupted", err)
+	}
+	if got.Outcome != OutcomeAborted {
+		t.Fatalf("InvokeAgent() outcome = %v, want %v", got.Outcome, OutcomeAborted)
+	}
+}
+
 func TestInvokeAgentPreservesCopilotWaitDelayAfterUnsuccessfulTaskCompletion(t *testing.T) {
 	raw := `{"type":"session.task_complete","data":{"summary":"incomplete review","success":false}}` + "\n" +
 		`{"type":"result","exitCode":0}` + "\n"
