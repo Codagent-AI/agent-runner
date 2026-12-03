@@ -199,3 +199,40 @@ func TestSupervisedAgentReportsActiveAgentCount(t *testing.T) {
 		t.Fatalf("ActiveAgentsMsg counts = %v, want [1 0]", counts)
 	}
 }
+
+func TestEndAgentCleansUpGroupWhenQuitStartsAfterAgentExited(t *testing.T) {
+	coord := NewCoordinator(&mockProgram{}, "")
+	releaseHalt(t, coord)
+	_, agent := coord.beginAgent(context.Background())
+
+	// The agent exited on its own, but the user quit before it unregistered:
+	// its context carries no quit cause, yet StopForQuit is waiting on it.
+	coord.mu.Lock()
+	coord.quitting = true
+	coord.mu.Unlock()
+	cleaned := make(chan struct{})
+	go coord.endAgent(agent, func() bool { close(cleaned); return true })
+
+	select {
+	case <-cleaned:
+	case <-time.After(time.Second):
+		t.Fatal("endAgent skipped process-group cleanup for an invocation StopForQuit waits on")
+	}
+	<-agent.done
+}
+
+func TestStopForQuitReportsSurvivingProcessGroup(t *testing.T) {
+	coord := NewCoordinator(&mockProgram{}, "")
+	releaseHalt(t, coord)
+	ctx, agent := coord.beginAgent(context.Background())
+	go func() {
+		<-ctx.Done()
+		coord.endAgent(agent, func() bool { return false })
+	}()
+
+	result := coord.StopForQuit(time.Second)
+
+	if result.Canceled != 1 || !result.TimedOut {
+		t.Fatalf("StopForQuit() = %+v, want the surviving group reported as possibly still running", result)
+	}
+}

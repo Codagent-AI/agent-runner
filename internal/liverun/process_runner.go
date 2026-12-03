@@ -432,12 +432,11 @@ func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.P
 	if options.Supervision.ProcessGroup {
 		ctx, agent = r.coord.beginAgent(ctx)
 		afterWait = func(c *exec.Cmd) {
-			if errors.Is(context.Cause(ctx), ErrQuitRequested) {
-				// Make sure no member of the group outlives the quit, even one
-				// that ignored SIGTERM and kept the pipes open past WaitDelay.
-				iexec.KillAgentProcessGroup(c, quitGroupReapWait)
-			}
-			r.coord.endAgent(agent)
+			// On quit, make sure no member of the group outlives it, even one
+			// that ignored SIGTERM and kept the pipes open past WaitDelay.
+			r.coord.endAgent(agent, func() bool {
+				return iexec.KillAgentProcessGroup(c, options.Supervision.TerminationGrace, quitGroupReapWait)
+			})
 		}
 	}
 	result, err := r.runAgentCommand(ctx, options, afterWait)

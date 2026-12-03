@@ -20,15 +20,18 @@ type QuitResult struct {
 	// running and were asked to stop.
 	Canceled int
 	// TimedOut is true when at least one canceled invocation had not been
-	// reaped before the timeout.
+	// reaped before the timeout, or its process group may still be running.
 	TimedOut bool
 }
 
 // activeAgent tracks one supervised agent invocation that StopForQuit can
-// cancel. done is closed once the process group has been cleaned up.
+// cancel. done is closed once the process group has been cleaned up;
+// groupGone, valid after done is closed, reports whether that cleanup left no
+// member of the group running.
 type activeAgent struct {
-	cancel context.CancelCauseFunc
-	done   chan struct{}
+	cancel    context.CancelCauseFunc
+	done      chan struct{}
+	groupGone bool
 }
 
 // StopForQuit stops the run on behalf of a user who quit the live-run TUI.
@@ -56,6 +59,9 @@ func (c *Coordinator) StopForQuit(timeout time.Duration) QuitResult {
 	for _, agent := range agents {
 		select {
 		case <-agent.done:
+			if !agent.groupGone {
+				result.TimedOut = true
+			}
 		case <-deadline.C:
 			result.TimedOut = true
 			return result
@@ -100,18 +106,22 @@ func (c *Coordinator) beginAgent(parent context.Context) (context.Context, *acti
 }
 
 // endAgent unregisters an invocation after its process has been waited on.
-// When the invocation was stopped by a quit, it signals cleanup and parks so
-// the canceled step never reports back to the runner.
-func (c *Coordinator) endAgent(agent *activeAgent) {
+// The quit decision is read in the same critical section that unregisters
+// the invocation, so StopForQuit either sees it registered and waits for its
+// cleanup, or never sees it. When quitting, it runs cleanupGroup, signals
+// cleanup and parks so the canceled step never reports back to the runner.
+func (c *Coordinator) endAgent(agent *activeAgent, cleanupGroup func() bool) {
 	c.mu.Lock()
 	delete(c.agents, agent)
 	count := len(c.agents)
 	quitting := c.quitting
 	c.mu.Unlock()
-	close(agent.done)
 	if quitting {
+		agent.groupGone = cleanupGroup()
+		close(agent.done)
 		<-c.halt
 		return
 	}
+	close(agent.done)
 	c.send(ActiveAgentsMsg{Count: count})
 }

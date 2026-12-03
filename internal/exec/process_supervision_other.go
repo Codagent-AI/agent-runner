@@ -11,4 +11,4 @@ import (
 func ConfigureAgentCommand(_ *stdexec.Cmd, _ AgentProcessSupervision) {}
 
 // KillAgentProcessGroup is a no-op on platforms without Unix process groups.
-func KillAgentProcessGroup(_ *stdexec.Cmd, _ time.Duration) bool { return true }
+func KillAgentProcessGroup(_ *stdexec.Cmd, _, _ time.Duration) bool { return true }
