@@ -374,6 +374,7 @@ func (r *tuiProcessRunner) compositeWriterFor(scope outputScope, stream, ext str
 // persisting raw bytes to output files. Behaves identically to realProcessRunner
 // from the caller's perspective; ProcessResult is always populated.
 func (r *tuiProcessRunner) RunShell(cmd string, captureStdout bool, workdir string) (iexec.ProcessResult, error) {
+	r.coord.holdIfQuitting()
 	c := exec.Command("sh", "-c", cmd) // #nosec G204
 	c.Stdin = os.Stdin
 	if workdir != "" {
@@ -417,11 +418,38 @@ func (r *tuiProcessRunner) RunShell(cmd string, captureStdout bool, workdir stri
 // RunAgent runs an agent CLI process, streaming output to the TUI and persisting
 // raw bytes to output files. Interactive steps bypass this path entirely and
 // hand the user's terminal directly to the agent CLI.
+//
+// Supervised invocations (own process group) are registered with the
+// coordinator so a live-run quit can cancel them; see StopForQuit.
 func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.ProcessResult, error) {
+	r.coord.holdIfQuitting()
 	ctx := options.Context
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	var afterWait func(*exec.Cmd)
+	var agent *activeAgent
+	if options.Supervision.ProcessGroup {
+		ctx, agent = r.coord.beginAgent(ctx)
+		afterWait = func(c *exec.Cmd) {
+			// On quit, make sure no member of the group outlives it, even one
+			// that ignored SIGTERM and kept the pipes open past WaitDelay.
+			r.coord.endAgent(agent, func() bool {
+				return iexec.KillAgentProcessGroup(c, options.Supervision.TerminationGrace, quitGroupReapWait)
+			})
+		}
+	}
+	result, err := r.runAgentCommand(ctx, options, afterWait)
+	if agent != nil {
+		agent.cancel(nil) // release the registration context
+	}
+	return result, err
+}
+
+// runAgentCommand starts and waits for one agent process. afterWait, when
+// set, runs once the process has been waited on (or failed to start), before
+// the result is built.
+func (r *tuiProcessRunner) runAgentCommand(ctx context.Context, options *iexec.AgentProcessOptions, afterWait func(*exec.Cmd)) (iexec.ProcessResult, error) {
 	c := exec.CommandContext(ctx, options.Args[0], options.Args[1:]...) // #nosec G204
 	iexec.ConfigureAgentCommand(c, options.Supervision)
 	c.Env = iexec.BuildAgentEnvironment(os.Environ(), options.DropEnv, options.Env)
@@ -443,6 +471,9 @@ func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.P
 	c.Stderr = stderrW
 
 	if err := c.Start(); err != nil {
+		if afterWait != nil {
+			afterWait(c)
+		}
 		return iexec.ProcessResult{}, err
 	}
 	options.NotifyStarted()
@@ -451,6 +482,9 @@ func (r *tuiProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (iexec.P
 		if c.Cancel != nil {
 			_ = c.Cancel()
 		}
+	}
+	if afterWait != nil {
+		afterWait(c)
 	}
 	result := iexec.ProcessResult{Started: true, ExitCode: -1, Stdout: stdoutBuf.String(), Stderr: stderrBuf.String()}
 	exitCode := 0
@@ -491,6 +525,7 @@ func (r *tuiProcessRunner) RunScriptWithEnv(path string, stdin []byte, captureSt
 }
 
 func (r *tuiProcessRunner) runScript(path string, stdin []byte, captureStdout bool, workdir string, environment []string) (iexec.ProcessResult, error) {
+	r.coord.holdIfQuitting()
 	defer func() {
 		r.mu.Lock()
 		r.cancelDelayedStepLocked()

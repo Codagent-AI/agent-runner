@@ -40,3 +40,9 @@ type ExecDoneMsg struct {
 	Result string // "success", "failed", or "stopped"
 	Err    error
 }
+
+// ActiveAgentsMsg reports how many supervised agent invocations are running.
+// The live run view uses it to describe what quitting will do.
+type ActiveAgentsMsg struct {
+	Count int
+}

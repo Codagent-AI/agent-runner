@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/x/ansi"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/codagent/agent-runner/internal/discovery"
 	"github.com/codagent/agent-runner/internal/listview"
+	"github.com/codagent/agent-runner/internal/liverun"
 	"github.com/codagent/agent-runner/internal/model"
 	nativesetup "github.com/codagent/agent-runner/internal/onboarding/native"
 	"github.com/codagent/agent-runner/internal/paramform"
@@ -1323,5 +1325,44 @@ func TestIsRunCommandHelp_DetectsHelpFlags(t *testing.T) {
 		if !isRunCommandHelp(args) {
 			t.Fatalf("isRunCommandHelp(%v) = false, want true", args)
 		}
+	}
+}
+
+type fakeQuitStopper struct {
+	result  liverun.QuitResult
+	timeout time.Duration
+	calls   int
+}
+
+func (f *fakeQuitStopper) StopForQuit(timeout time.Duration) liverun.QuitResult {
+	f.calls++
+	f.timeout = timeout
+	return f.result
+}
+
+func TestStopLiveRunForQuitReportsStoppedAgent(t *testing.T) {
+	cases := []struct {
+		name   string
+		result liverun.QuitResult
+		want   string
+	}{
+		{name: "no agent", result: liverun.QuitResult{}, want: ""},
+		{name: "stopped", result: liverun.QuitResult{Canceled: 1}, want: "agent-runner: stopped the active agent step. Resume with agent-runner --resume.\n"},
+		{name: "timed out", result: liverun.QuitResult{Canceled: 1, TimedOut: true}, want: "agent-runner: the active agent step did not shut down within 2s and may still be running.\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stopper := &fakeQuitStopper{result: tc.result}
+			var stderr bytes.Buffer
+
+			stopLiveRunForQuit(stopper, 2*time.Second, &stderr)
+
+			if stopper.calls != 1 || stopper.timeout != 2*time.Second {
+				t.Fatalf("StopForQuit calls=%d timeout=%s, want one call with 2s", stopper.calls, stopper.timeout)
+			}
+			if diff := cmp.Diff(tc.want, stderr.String()); diff != "" {
+				t.Fatalf("stderr mismatch (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

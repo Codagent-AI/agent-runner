@@ -32,11 +32,24 @@ type Coordinator struct {
 	pendingResume      bool // interactive step finished; restore deferred
 	altScreenRequested bool // ShowTUIMsg has been sent at least once
 	terminalErr        error
+
+	// Quit handling (see quit.go): supervised agent invocations that
+	// StopForQuit may cancel, whether the user has quit, and the channel that
+	// parks the runner goroutine after a quit. halt is never closed in
+	// production because the process exits after the quit.
+	agents   map[*activeAgent]struct{}
+	quitting bool
+	halt     chan struct{}
 }
 
 // NewCoordinator creates a Coordinator for a live workflow run.
 func NewCoordinator(program terminalProgram, sessionDir string) *Coordinator {
-	return &Coordinator{program: program, sessionDir: sessionDir}
+	return &Coordinator{
+		program:    program,
+		sessionDir: sessionDir,
+		agents:     map[*activeAgent]struct{}{},
+		halt:       make(chan struct{}),
+	}
 }
 
 // BeforeInteractive releases the terminal for an interactive agent step.
@@ -44,6 +57,7 @@ func NewCoordinator(program terminalProgram, sessionDir string) *Coordinator {
 // eliminates the restore-then-release flicker between consecutive
 // interactive steps.
 func (c *Coordinator) BeforeInteractive() error {
+	c.holdIfQuitting()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.suspended {
@@ -72,6 +86,7 @@ func (c *Coordinator) AfterInteractive() error {
 // PrepareForStep is called before each leaf step begins. It decides whether
 // to restore the terminal based on whether the upcoming step is interactive.
 func (c *Coordinator) PrepareForStep(interactive bool) {
+	c.holdIfQuitting()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if interactive {

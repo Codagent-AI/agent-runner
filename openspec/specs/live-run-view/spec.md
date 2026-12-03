@@ -249,7 +249,11 @@ Pressing `t` SHALL move to the tail of the same selected execution and re-engage
 
 ### Requirement: Quit during live run
 
-While the workflow is running, pressing `q` or Escape at the top level SHALL prompt the user for confirmation before quitting. The confirmation prompt SHALL explicitly state that the active subprocess will be orphaned (continue running in the background) if the user proceeds. Confirming SHALL exit the app without killing the active subprocess. Declining SHALL dismiss the prompt and leave the workflow running. Ctrl+C SHALL exit the app immediately in every live-run-view state, including while confirmation prompts, overlays, or focused UI steps are visible. After the workflow has finished, `q` and `Ctrl+C` SHALL exit the app immediately without confirmation; Escape at the top level SHALL follow the run-view exit behavior specified by the `view-run` capability. The confirmation does not fire while the TUI is suspended for an interactive agent step, because during that window keystrokes are received by the agent, not the TUI.
+While the workflow is running, pressing `q` or Escape at the top level SHALL prompt the user for confirmation before quitting. Declining SHALL dismiss the prompt and leave the workflow running. Ctrl+C SHALL quit immediately, bypassing confirmation, in every live-run-view state while the TUI owns the terminal, including while confirmation prompts, overlays, or focused UI steps are visible.
+
+When a supervised agent invocation (a headless agent CLI running in its own process group) is active, the confirmation prompt SHALL state that quitting stops the active agent step and that the run can be resumed. Confirming, or pressing Ctrl+C, SHALL cancel every active supervised agent invocation and wait, within a bound, for its process group to shut down (SIGTERM, then SIGKILL after the termination grace) before the app exits. The canceled step SHALL NOT record a result, so the run's persisted state is left as it was mid-step and the run remains resumable with `agent-runner --resume`. No later step, agent invocation, or subprocess SHALL start after the quit.
+
+When no supervised agent invocation is active, the confirmation prompt SHALL state that any active subprocess is not stopped and keeps running in the background. Confirming, or pressing Ctrl+C, SHALL exit the app without killing a running shell command or script; it is orphaned. Interactive terminal handoff and terminal hangup are outside this quit behavior. After the workflow has finished, `q` and `Ctrl+C` SHALL exit the app immediately without confirmation; Escape at the top level SHALL follow the run-view exit behavior specified by the `view-run` capability. The confirmation does not fire while the TUI is suspended for an interactive agent step, because during that window keystrokes are received by the agent, not the TUI.
 
 #### Scenario: Confirmation requested on q mid-run
 - **WHEN** the user presses `q` while the workflow is running and the TUI is not suspended for an interactive step
@@ -257,7 +261,7 @@ While the workflow is running, pressing `q` or Escape at the top level SHALL pro
 
 #### Scenario: Ctrl+C exits immediately mid-run
 - **WHEN** the user presses `Ctrl+C` while the workflow is running and the TUI is not suspended for an interactive step
-- **THEN** the app exits immediately without displaying a confirmation prompt
+- **THEN** the app quits without displaying a confirmation prompt, stopping any active supervised agent invocation as for a confirmed quit
 
 #### Scenario: Confirmation requested on Escape at top level mid-run
 - **WHEN** the user presses Escape at the top level of the run view while the workflow is running
@@ -267,9 +271,17 @@ While the workflow is running, pressing `q` or Escape at the top level SHALL pro
 - **WHEN** the user presses Escape while drilled into a sub-workflow, loop, or iteration (not at the top level) and the workflow is running
 - **THEN** the view drills out one level as specified by the `view-run` capability; no confirmation is displayed
 
-#### Scenario: Confirmation accepted exits app and orphans subprocess
-- **WHEN** the user confirms quit
-- **THEN** the app exits; any currently-running subprocess (shell command or headless agent) is not killed and continues executing in the background
+#### Scenario: Prompt describes stopping an active agent step
+- **WHEN** the user presses `q` while a supervised agent invocation is active
+- **THEN** the confirmation prompt states that quitting stops the active agent step and that the run can be resumed with `agent-runner --resume`
+
+#### Scenario: Confirmation accepted stops the active agent step
+- **WHEN** the user confirms quit while a supervised agent invocation is active
+- **THEN** the invocation is canceled, its process group is shut down within a bounded wait, the app exits, the step records no result, no later step starts, and the run remains resumable
+
+#### Scenario: Confirmation accepted orphans other subprocesses
+- **WHEN** the user confirms quit while no supervised agent invocation is active and a shell command or script is running
+- **THEN** the prompt had stated that the active subprocess keeps running; the app exits, the subprocess is not killed and continues executing in the background, and no later step starts
 
 #### Scenario: Confirmation declined keeps running
 - **WHEN** the user declines quit

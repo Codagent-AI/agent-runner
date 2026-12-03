@@ -122,6 +122,7 @@ type Model struct {
 	pulseStopped     bool   // true when suspension consumed the scheduled pulse tick
 	refreshStopped   bool   // true when suspension consumed the scheduled refresh tick
 	quitConfirming   bool   // quit-confirmation modal is visible
+	activeAgents     int    // supervised agent invocations running (live run)
 	liveResult       string // set on ExecDoneMsg ("success"/"failed"/"stopped")
 	followActive     bool   // execution may move selection to the active leaf
 	followTail       bool   // selected streaming detail stays pinned to its tail
@@ -671,7 +672,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case liverun.ExecDoneMsg:
 		m.handleExecDoneMsg(msg)
-		return m, nil
+
+	case liverun.ActiveAgentsMsg:
+		m.activeAgents = msg.Count
 
 	// ---- Keyboard / mouse ----
 

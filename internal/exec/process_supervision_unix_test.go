@@ -79,3 +79,51 @@ func waitForChildPID(t *testing.T, path string) int {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestKillAgentProcessGroupKillsTermIgnoringDescendant(t *testing.T) {
+	workdir := t.TempDir()
+	command := stdexec.CommandContext(context.Background(), "sh", "-c", `sh -c 'trap "" TERM; echo $$ > child.pid; while :; do sleep 1; done' & wait`)
+	command.Dir = workdir
+	ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true})
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	childPID := waitForChildPID(t, filepath.Join(workdir, "child.pid"))
+	waited := make(chan struct{})
+	go func() { _ = command.Wait(); close(waited) }()
+
+	if !KillAgentProcessGroup(command, 50*time.Millisecond, 2*time.Second) {
+		t.Fatal("KillAgentProcessGroup reported the group still alive")
+	}
+	<-waited
+	if err := syscall.Kill(childPID, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("descendant %d survived process-group kill: %v", childPID, err)
+	}
+}
+
+func TestKillAgentProcessGroupHonorsTerminationGrace(t *testing.T) {
+	workdir := t.TempDir()
+	command := stdexec.CommandContext(context.Background(), "sh", "-c",
+		`sh -c 'trap "sleep 0.2; touch child.done; exit 0" TERM; echo $$ > child.pid; while :; do sleep 0.05; done' & wait`)
+	command.Dir = workdir
+	ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true})
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Kill(-command.Process.Pid, syscall.SIGKILL) }()
+	waitForChildPID(t, filepath.Join(workdir, "child.pid"))
+
+	// The agent CLI exits promptly on SIGTERM while its descendant is still
+	// running its shutdown handler.
+	if err := syscall.Kill(-command.Process.Pid, syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	_ = command.Wait()
+
+	if !KillAgentProcessGroup(command, time.Second, 2*time.Second) {
+		t.Fatal("KillAgentProcessGroup reported the group still alive")
+	}
+	if _, err := os.Stat(filepath.Join(workdir, "child.done")); err != nil {
+		t.Fatalf("descendant was killed before its termination grace expired: %v", err)
+	}
+}
