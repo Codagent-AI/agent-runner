@@ -358,6 +358,63 @@ func TestRunValidatorRecordsFinalResultForPRGate(t *testing.T) {
 	}
 }
 
+// A validator that selects no gates after the task committed its work must
+// not be recorded as PASS when the committed changes are covered by gates.
+func TestRunValidatorNoApplicableGatesAfterCommittedTaskWork(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		commit       bool
+		baseline     bool
+		detectExit   int
+		wantFailure  bool
+		wantResult   string
+		wantDetected bool
+	}{
+		{name: "committed gated change is not PASS", commit: true, baseline: true, detectExit: 0, wantFailure: true, wantResult: "FAIL\n", wantDetected: true},
+		{name: "committed change without applicable gates stays PASS", commit: true, baseline: true, detectExit: 2, wantResult: "PASS\n", wantDetected: true},
+		{name: "no commits since baseline stays PASS", baseline: true, wantResult: "PASS\n"},
+		{name: "no baseline keeps previous behavior", commit: true, wantResult: "PASS\n"},
+		{name: "detect error is not PASS", commit: true, baseline: true, detectExit: 1, wantFailure: true, wantResult: "FAIL\n", wantDetected: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, start := gitRepo(t)
+			if tc.commit {
+				mustWriteFile(t, filepath.Join(repo, "main.go"), "package main\n")
+				runGit(t, repo, "add", "main.go")
+				runGit(t, repo, "commit", "-q", "-m", "task work")
+			}
+			bin := t.TempDir()
+			resultFile := filepath.Join(bin, "result.txt")
+			detectLog := filepath.Join(bin, "detect-args")
+			writeFakeBinary(t, bin, "runner", "#!/bin/sh\njq -r --arg key \"$3\" '.[$key] // \"\"'\n")
+			writeFakeBinary(t, bin, "validator", "#!/bin/sh\ncase \"$1\" in\n  run) echo 'Status: no_applicable_gates'; echo 'No applicable gates for these changes.' >&2;;\n  detect) printf '%s\\n' \"$@\" >> \""+detectLog+"\"; exit "+strconv.Itoa(tc.detectExit)+";;\nesac\n")
+			baseline := ""
+			if tc.baseline {
+				baseline = start
+			}
+			input := `{"result_file":` + strconv.Quote(resultFile) + `,"baseline":` + strconv.Quote(baseline) + `}`
+			output, err := runScriptIn(t, coreRunValidatorScript(t), repo, input, "AGENT_RUNNER_EXECUTABLE="+filepath.Join(bin, "runner"), "AGENT_RUNNER_VALIDATOR_EXECUTABLE="+filepath.Join(bin, "validator"))
+			if (err != nil) != tc.wantFailure {
+				t.Fatalf("run-validator = (%q, %v), want failure %t", output, err, tc.wantFailure)
+			}
+			got, readErr := os.ReadFile(resultFile)
+			if readErr != nil || !strings.HasPrefix(string(got), tc.wantResult) {
+				t.Fatalf("result file = (%q, %v), want prefix %q", got, readErr, tc.wantResult)
+			}
+			if tc.wantFailure && !strings.Contains(string(got), "required gates did not run") {
+				t.Fatalf("result file = %q, want a clear skipped-gates reason", got)
+			}
+			detected, _ := os.ReadFile(detectLog)
+			if tc.wantDetected != (len(detected) > 0) {
+				t.Fatalf("detect args = %q, want detect called %t", detected, tc.wantDetected)
+			}
+			if tc.wantDetected && !strings.Contains(string(detected), "--commit\n"+gitHead(t, repo)) {
+				t.Fatalf("detect args = %q, want --commit %s", detected, gitHead(t, repo))
+			}
+		})
+	}
+}
+
 func TestRunValidatorReadsTaskAndResultFileFromSameInput(t *testing.T) {
 	dir := t.TempDir()
 	resultFile := filepath.Join(dir, "result.txt")
