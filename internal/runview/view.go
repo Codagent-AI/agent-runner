@@ -736,12 +736,12 @@ func (m *Model) renderQuitConfirm() string {
 	b.WriteString(tuistyle.ScreenMargin)
 	b.WriteString(tuistyle.HeaderStyle.Render("Agent Runner"))
 	b.WriteString("\n\n")
-	b.WriteString(tuistyle.ScreenMargin)
-	b.WriteString(tuistyle.DimStyle.Render("The workflow is still running. Quitting will close the TUI"))
+	for _, line := range m.quitConfirmLines() {
+		b.WriteString(tuistyle.ScreenMargin)
+		b.WriteString(tuistyle.DimStyle.Render(line))
+		b.WriteString("\n")
+	}
 	b.WriteString("\n")
-	b.WriteString(tuistyle.ScreenMargin)
-	b.WriteString(tuistyle.DimStyle.Render("and wait for the current step to finish before exiting."))
-	b.WriteString("\n\n")
 	b.WriteString(tuistyle.ScreenMargin)
 	b.WriteString(tuistyle.NormalStyle.Render("Quit anyway?  "))
 	b.WriteString(tuistyle.SelectedStyle.Render("[y]es"))
@@ -749,6 +749,22 @@ func (m *Model) renderQuitConfirm() string {
 	b.WriteString(tuistyle.SelectedStyle.Render("[n]o"))
 	b.WriteString("\n")
 	return b.String()
+}
+
+// quitConfirmLines explains what confirming quit does to the active step: a
+// supervised agent invocation is stopped and the run stays resumable; any
+// other subprocess (shell command, script) is orphaned and keeps running.
+func (m *Model) quitConfirmLines() []string {
+	if m.activeAgents > 0 {
+		return []string{
+			"The workflow is still running. Quitting will stop the active agent step",
+			"and exit once it has shut down. Resume later with agent-runner --resume.",
+		}
+	}
+	return []string{
+		"The workflow is still running. Quitting will close the TUI; any active",
+		"subprocess is not stopped and keeps running in the background.",
+	}
 }
 
 func (m *Model) renderLegend() string {

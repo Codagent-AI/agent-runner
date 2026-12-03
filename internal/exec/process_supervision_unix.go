@@ -42,3 +42,24 @@ func ConfigureAgentCommand(command *stdexec.Cmd, supervision AgentProcessSupervi
 		return err
 	}
 }
+
+// KillAgentProcessGroup sends SIGKILL to a started supervised command's
+// process group and waits, up to wait, until no member of the group remains.
+// It reports whether the group is gone. It is a no-op (reporting true) for
+// commands that were not configured with a process group.
+func KillAgentProcessGroup(command *stdexec.Cmd, wait time.Duration) bool {
+	if command == nil || command.Process == nil || command.SysProcAttr == nil || !command.SysProcAttr.Setpgid {
+		return true
+	}
+	processGroupID := command.Process.Pid
+	deadline := time.Now().Add(wait)
+	for {
+		if errors.Is(syscall.Kill(-processGroupID, syscall.SIGKILL), syscall.ESRCH) {
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}

@@ -2252,6 +2252,39 @@ func TestModel_LiveRun_QuitConfirm_Shown(t *testing.T) {
 	}
 }
 
+func TestModel_LiveRun_QuitConfirm_ActiveAgentSaysItWillBeStopped(t *testing.T) {
+	m := newLiveModel()
+	m.Update(liverun.ActiveAgentsMsg{Count: 1})
+
+	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	v := m2.(*Model).View()
+
+	for _, want := range []string{"stop the active agent step", "agent-runner --resume"} {
+		if !containsString(v, want) {
+			t.Errorf("quit confirm view missing %q: %q", want, v)
+		}
+	}
+	if containsString(v, "keeps running") {
+		t.Errorf("quit confirm view promises the agent keeps running: %q", v)
+	}
+}
+
+func TestModel_LiveRun_QuitConfirm_OtherSubprocessSaysItKeepsRunning(t *testing.T) {
+	m := newLiveModel()
+	m.Update(liverun.ActiveAgentsMsg{Count: 1})
+	m.Update(liverun.ActiveAgentsMsg{Count: 0})
+
+	m2, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	v := m2.(*Model).View()
+
+	if !containsString(v, "keeps running in the background") {
+		t.Errorf("quit confirm view does not say the active subprocess is orphaned: %q", v)
+	}
+	if containsString(v, "wait for the current step to finish") {
+		t.Errorf("quit confirm view still claims Runner waits for the step: %q", v)
+	}
+}
+
 func TestModel_LiveRun_CtrlCDoesNotExitWhileInteractiveChildOwnsTerminal(t *testing.T) {
 	m := newLiveModel()
 	m.Update(liverun.SuspendedMsg{})

@@ -79,3 +79,24 @@ func waitForChildPID(t *testing.T, path string) int {
 		time.Sleep(10 * time.Millisecond)
 	}
 }
+
+func TestKillAgentProcessGroupKillsTermIgnoringDescendant(t *testing.T) {
+	workdir := t.TempDir()
+	command := stdexec.CommandContext(context.Background(), "sh", "-c", `sh -c 'trap "" TERM; echo $$ > child.pid; while :; do sleep 1; done' & wait`)
+	command.Dir = workdir
+	ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true})
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	childPID := waitForChildPID(t, filepath.Join(workdir, "child.pid"))
+	waited := make(chan struct{})
+	go func() { _ = command.Wait(); close(waited) }()
+
+	if !KillAgentProcessGroup(command, 2*time.Second) {
+		t.Fatal("KillAgentProcessGroup reported the group still alive")
+	}
+	<-waited
+	if err := syscall.Kill(childPID, 0); !errors.Is(err, syscall.ESRCH) {
+		t.Fatalf("descendant %d survived process-group kill: %v", childPID, err)
+	}
+}
