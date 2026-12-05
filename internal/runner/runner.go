@@ -372,6 +372,12 @@ func initRunState(workflow *model.Workflow, params map[string]string, opts *Opti
 		return nil, fmt.Errorf("run already in progress (PID %d) in %s; wait for it to finish or kill the process before resuming", activePID, sessionDir)
 	}
 	if opts.Resume {
+		// Re-check under the lock: the run may have been closed while this
+		// resume was waiting for it.
+		if err := RefuseClosedRun(sessionDir); err != nil {
+			cleanupSession(nil)
+			return nil, err
+		}
 		statePath := filepath.Join(sessionDir, "state.json")
 		if _, err := os.Stat(statePath); errors.Is(err, fs.ErrNotExist) {
 			cleanupSession(nil)

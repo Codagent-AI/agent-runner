@@ -13,6 +13,7 @@ import (
 	"github.com/codagent/agent-runner/internal/engine"
 	"github.com/codagent/agent-runner/internal/loader"
 	"github.com/codagent/agent-runner/internal/model"
+	"github.com/codagent/agent-runner/internal/runlock"
 	"github.com/codagent/agent-runner/internal/stateio"
 	"github.com/codagent/agent-runner/internal/workflowcatalog"
 	builtinworkflows "github.com/codagent/agent-runner/workflows"
@@ -27,10 +28,30 @@ var ErrSessionNotFound = errors.New("session not found")
 
 var ErrResumeStateChanged = errors.New("run state changed during resume; retry")
 
+// ErrRunClosed is returned by PrepareResume and ResumeWorkflow when the run
+// directory carries the closed marker (see runlock.ClosedMarkerName).
+var ErrRunClosed = errors.New("run is closed and cannot be resumed")
+
+// RefuseClosedRun returns ErrRunClosed, naming the run, when sessionDir has
+// been closed.
+func RefuseClosedRun(sessionDir string) error {
+	closed, err := runlock.IsClosed(sessionDir)
+	if err != nil {
+		return err
+	}
+	if closed {
+		return fmt.Errorf("%w: %s", ErrRunClosed, filepath.Base(sessionDir))
+	}
+	return nil
+}
+
 // PrepareResume loads the workflow state from stateFilePath, resolves the
 // resume step, and calls PrepareRun to initialize the session. Returns a
 // RunHandle that callers can pass to ExecuteFromHandle.
 func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
+	if err := RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
+		return nil, err
+	}
 	state, err := stateio.ReadState(stateFilePath)
 	if err != nil {
 		return nil, err
