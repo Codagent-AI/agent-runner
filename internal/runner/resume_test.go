@@ -1112,3 +1112,95 @@ func TestResumeKeepsOriginalHandoffContents(t *testing.T) {
 		t.Fatalf("resumed prompt omitted the persisted handoff: %#v", resumedRunner.calls)
 	}
 }
+
+func TestResumeRefusesClosedRun(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	dir := t.TempDir()
+	workflowPath := filepath.Join(dir, "work-v1.0.yaml")
+	if err := os.WriteFile(workflowPath, []byte("name: work\nsteps:\n  - id: step\n    command: echo ok\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newRun := func(t *testing.T) string {
+		t.Helper()
+		session := filepath.Join(t.TempDir(), "closed-run")
+		state := model.RunState{WorkflowFile: workflowPath, WorkflowName: "work", CurrentStep: model.CurrentStep{Nested: &model.NestedStepState{StepID: "step"}}}
+		if err := stateio.WriteState(&state, session); err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	resume := func(session string, beforeLock func()) (WorkflowResult, *mockRunner, error) {
+		process := &mockRunner{results: []exec.ProcessResult{{ExitCode: 0}}}
+		result, err := ResumeWorkflow(filepath.Join(session, "state.json"), &Options{
+			ProcessRunner: process, GlobExpander: &mockGlob{}, Log: &mockLog{}, BeforeResumeLock: beforeLock,
+		})
+		return result, process, err
+	}
+
+	t.Run("closed before resume", func(t *testing.T) {
+		session := newRun(t)
+		if err := runlock.Close(session); err != nil {
+			t.Fatal(err)
+		}
+		result, process, err := resume(session, nil)
+		if !errors.Is(err, ErrRunClosed) || result != ResultFailed {
+			t.Fatalf("result=%s err=%v, want ErrRunClosed", result, err)
+		}
+		if !strings.Contains(err.Error(), "closed-run") {
+			t.Fatalf("error %q does not name the run", err)
+		}
+		if len(process.calls) != 0 {
+			t.Fatalf("closed run executed steps: %v", process.calls)
+		}
+	})
+	t.Run("completed and closed stays completed", func(t *testing.T) {
+		session := newRun(t)
+		state, err := stateio.ReadState(filepath.Join(session, "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.Completed = true
+		if err := stateio.WriteState(&state, session); err != nil {
+			t.Fatal(err)
+		}
+		if err := runlock.Close(session); err != nil {
+			t.Fatal(err)
+		}
+		_, err = PrepareResume(filepath.Join(session, "state.json"), &Options{
+			ProcessRunner: &mockRunner{}, GlobExpander: &mockGlob{}, Log: &mockLog{},
+		})
+		if !errors.Is(err, ErrAlreadyCompleted) {
+			t.Fatalf("err=%v, want ErrAlreadyCompleted so the run opens read-only", err)
+		}
+	})
+	t.Run("closed after the first check, before the lock", func(t *testing.T) {
+		session := newRun(t)
+		result, process, err := resume(session, func() {
+			if err := runlock.Close(session); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if !errors.Is(err, ErrRunClosed) || result != ResultFailed {
+			t.Fatalf("result=%s err=%v, want ErrRunClosed", result, err)
+		}
+		if len(process.calls) != 0 {
+			t.Fatalf("closed run executed steps: %v", process.calls)
+		}
+		if status := runlock.Check(session); status != runlock.LockNone {
+			t.Fatalf("refused resume left the run lock behind: %v", status)
+		}
+		if _, err := stateio.ReadState(filepath.Join(session, "state.json")); err != nil {
+			t.Fatalf("closed run is no longer readable: %v", err)
+		}
+	})
+	t.Run("without marker resumes", func(t *testing.T) {
+		session := newRun(t)
+		result, process, err := resume(session, nil)
+		if err != nil || result != ResultSuccess {
+			t.Fatalf("result=%s err=%v", result, err)
+		}
+		if len(process.calls) != 1 {
+			t.Fatalf("calls = %v, want the interrupted step", process.calls)
+		}
+	})
+}

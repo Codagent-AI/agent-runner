@@ -149,3 +149,24 @@ launch channel.
 unfinished run from the exact workflow file recorded in its state. If the run
 is already complete, the same command opens its read-only inspection view
 instead of executing it again.
+
+A closed run is never resumed: `-resume <run-id>` exits non-zero with
+`run is closed and cannot be resumed: <run-id>` and executes no step. A closed
+run that had already completed still opens its read-only inspection view. The check
+runs before the run lock is taken and again once it is held, so a resume that
+was waiting for the lock while the run was closed also stops.
+
+## Close
+
+```text
+agent-runner close <run-id>
+```
+
+Marks an interrupted run as closed so that `--resume` refuses it, for example
+when a tool driving Agent Runner abandons the run and releases its worktree.
+Run it from the run's project directory, as with `--resume`. The command takes
+the run lock and writes the closed marker (see
+[Run State and Audit](run-state-and-audit.md#closed-runs)). It is refused, and
+the run is left unchanged, while a live runner holds the lock. Closing an
+already closed run succeeds. A closed run stays readable for inspection, audit,
+and retention.

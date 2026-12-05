@@ -26,6 +26,30 @@ Important files:
 | `run-metrics.json` | Versioned per-execution metrics, execution sessions, and run totals. |
 | `output/` | Per-step and per-agent-call output files used by the live run view and workflows. |
 | `bundled/` | Materialized bundled scripts and assets for built-in workflow runs. |
+| `lock` | Run lock, held with an OS advisory lock and holding the live runner's PID. |
+| `closed` | Closed-run marker; present only after the run was closed. See [Closed Runs](#closed-runs). |
+
+## Closed Runs
+
+A run directory that contains a file named `closed` is closed: `--resume`
+refuses it with a non-zero exit and executes no step. Only the file's presence
+matters; `agent-runner close` writes `closed_at: <RFC 3339 UTC time>` into it
+for reference. Status, inspection, audit, and retention treat a closed run like
+any other run.
+
+`agent-runner close <run-id>` is the supported way to close a run. A tool that
+cannot run the command may create the marker directly:
+
+1. Take an exclusive `flock` on `<run dir>/lock` (create the file if needed).
+   After locking, confirm the path still refers to the file you locked;
+   otherwise release it and retry. If the lock file names a live PID, the run
+   is active: do not close it.
+2. Write the marker atomically, for example to a temporary file in the run
+   directory followed by a rename to `closed`.
+3. Release the lock.
+
+A resume re-checks the marker after it acquires the lock, so a resume waiting
+on the lock while the marker is written stops once the lock is released.
 
 ## Audit Events
 

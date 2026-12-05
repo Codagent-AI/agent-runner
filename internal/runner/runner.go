@@ -365,6 +365,10 @@ func initRunState(workflow *model.Workflow, params map[string]string, opts *Opti
 		// Genuine I/O error inspecting or writing the lock — refuse rather
 		// than risk a second runner racing the same state file.
 		if opts.Resume && errors.Is(lockErr, fs.ErrNotExist) {
+			// A tool closing the run may hold the lock longer than Acquire waits.
+			if err := RefuseClosedRun(sessionDir); err != nil {
+				return nil, err
+			}
 			return nil, fmt.Errorf("%w: %s", ErrSessionNotFound, sessionID)
 		}
 		return nil, fmt.Errorf("acquire run lock in %s: %w", sessionDir, lockErr)
@@ -385,9 +389,15 @@ func initRunState(workflow *model.Workflow, params map[string]string, opts *Opti
 			}
 			return nil, err
 		}
-		if resumeAlreadyCompleted(statePath, &state) {
+		if ResumeAlreadyCompleted(statePath, &state) {
 			cleanupSession(nil)
 			return nil, ErrAlreadyCompleted
+		}
+		// Re-check under the lock: the run may have been closed while this
+		// resume was waiting for it.
+		if err := RefuseClosedRun(sessionDir); err != nil {
+			cleanupSession(nil)
+			return nil, err
 		}
 		if len(opts.ResumeSnapshot) != 0 {
 			current, err := json.Marshal(state)
