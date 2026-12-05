@@ -55,7 +55,7 @@ func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
 	}
 
 	// A completed run stays inspectable even when closed.
-	if resumeAlreadyCompleted(stateFilePath, &state) {
+	if ResumeAlreadyCompleted(stateFilePath, &state) {
 		return nil, completedResumeError(&state, opts.Until)
 	}
 	if err := RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
@@ -239,7 +239,9 @@ func reopenLegacyTerminalRepairFrame(state *model.RunState, frame *model.RepairF
 	}
 }
 
-func resumeAlreadyCompleted(stateFilePath string, state *model.RunState) bool {
+// ResumeAlreadyCompleted reports whether the run is complete, by its state or
+// by a successful run_end in its audit log.
+func ResumeAlreadyCompleted(stateFilePath string, state *model.RunState) bool {
 	if state.Completed {
 		return true
 	}

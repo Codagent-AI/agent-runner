@@ -434,6 +434,11 @@ func TestFindLatestIncompleteOnboardingRunState(t *testing.T) {
 	wantDir := writeRunState(t, runsDir, "onboarding-onboarding-2026-05-10T11-00-00Z", ref, false)
 	writeRunState(t, runsDir, "onboarding-onboarding-2026-05-10T12-00-00Z", ref, true)
 	writeRunState(t, runsDir, "other-2026-05-10T13-00-00Z", "builtin:core/other.yaml", false)
+	// A closed run can never be resumed, so it must not shadow the open one.
+	closedDir := writeRunState(t, runsDir, "onboarding-onboarding-2026-05-10T14-00-00Z", ref, false)
+	if err := runlock.Close(closedDir); err != nil {
+		t.Fatalf("close run: %v", err)
+	}
 
 	got, ok, err := findLatestIncompleteOnboardingRunState(ref)
 	if err != nil {

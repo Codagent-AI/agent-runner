@@ -389,7 +389,7 @@ func initRunState(workflow *model.Workflow, params map[string]string, opts *Opti
 			}
 			return nil, err
 		}
-		if resumeAlreadyCompleted(statePath, &state) {
+		if ResumeAlreadyCompleted(statePath, &state) {
 			cleanupSession(nil)
 			return nil, ErrAlreadyCompleted
 		}

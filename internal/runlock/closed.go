@@ -36,6 +36,12 @@ func IsClosed(sessionDir string) (bool, error) {
 // run unchanged. Closing an already closed run succeeds.
 func Close(sessionDir string) error {
 	activePID, err := Acquire(sessionDir)
+	if errors.Is(err, fs.ErrNotExist) {
+		if _, statErr := os.Stat(sessionDir); statErr == nil {
+			// Acquire gave up while another process held the lock without a PID.
+			return errors.New("run lock is busy; retry once the other holder releases it")
+		}
+	}
 	if err != nil {
 		return fmt.Errorf("acquire run lock: %w", err)
 	}

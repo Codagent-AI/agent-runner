@@ -952,7 +952,7 @@ func handleResumeOptions(sessionID, until string, liveOpts liveTUIOptions, profi
 		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
 		return 1
 	}
-	if !state.Completed {
+	if !runner.ResumeAlreadyCompleted(stateFilePath, &state) {
 		// A completed run stays inspectable even when closed.
 		if err := runner.RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
 			fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
@@ -2842,6 +2842,9 @@ func findLatestIncompleteOnboardingRunState(ref string) (statePath string, ok bo
 			continue
 		}
 		if state.WorkflowFile != ref || state.Completed {
+			continue
+		}
+		if closed, err := runlock.IsClosed(filepath.Dir(statePath)); err != nil || closed {
 			continue
 		}
 		stateChanged := false

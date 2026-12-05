@@ -56,6 +56,29 @@ func TestCloseCommand(t *testing.T) {
 			t.Fatalf("--resume of a closed run: exit=%d stderr=%q", code, out)
 		}
 	})
+	t.Run("audit-completed closed run is not refused", func(t *testing.T) {
+		dir := newRun("close-audit-completed")
+		auditLog := "2026-07-25T00:00:00Z run_end {\"outcome\":\"success\"}\n"
+		if err := os.WriteFile(filepath.Join(dir, "audit.log"), []byte(auditLog), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := runlock.Close(dir); err != nil {
+			t.Fatal(err)
+		}
+		origStderr := os.Stderr
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		os.Stderr = w
+		_ = handleResume("close-audit-completed")
+		_ = w.Close()
+		os.Stderr = origStderr
+		out, _ := io.ReadAll(r)
+		if strings.Contains(string(out), "run is closed") {
+			t.Fatalf("completed closed run was refused instead of opening for inspection: %q", out)
+		}
+	})
 	t.Run("refuses an active run", func(t *testing.T) {
 		dir := newRun("close-active")
 		before, _ := os.ReadFile(filepath.Join(dir, "state.json"))
