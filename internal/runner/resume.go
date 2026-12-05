@@ -49,16 +49,17 @@ func RefuseClosedRun(sessionDir string) error {
 // resume step, and calls PrepareRun to initialize the session. Returns a
 // RunHandle that callers can pass to ExecuteFromHandle.
 func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
-	if err := RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
-		return nil, err
-	}
 	state, err := stateio.ReadState(stateFilePath)
 	if err != nil {
 		return nil, err
 	}
 
+	// A completed run stays inspectable even when closed.
 	if resumeAlreadyCompleted(stateFilePath, &state) {
 		return nil, completedResumeError(&state, opts.Until)
+	}
+	if err := RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
+		return nil, err
 	}
 	snapshot, err := json.Marshal(state)
 	if err != nil {

@@ -151,7 +151,8 @@ is already complete, the same command opens its read-only inspection view
 instead of executing it again.
 
 A closed run is never resumed: `-resume <run-id>` exits non-zero with
-`run is closed and cannot be resumed: <run-id>` and executes no step. The check
+`run is closed and cannot be resumed: <run-id>` and executes no step. A closed
+run that had already completed still opens its read-only inspection view. The check
 runs before the run lock is taken and again once it is held, so a resume that
 was waiting for the lock while the run was closed also stops.
 

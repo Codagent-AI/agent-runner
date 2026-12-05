@@ -1153,7 +1153,27 @@ func TestResumeRefusesClosedRun(t *testing.T) {
 			t.Fatalf("closed run executed steps: %v", process.calls)
 		}
 	})
-	t.Run("closed while waiting for the lock", func(t *testing.T) {
+	t.Run("completed and closed stays completed", func(t *testing.T) {
+		session := newRun(t)
+		state, err := stateio.ReadState(filepath.Join(session, "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		state.Completed = true
+		if err := stateio.WriteState(&state, session); err != nil {
+			t.Fatal(err)
+		}
+		if err := runlock.Close(session); err != nil {
+			t.Fatal(err)
+		}
+		_, err = PrepareResume(filepath.Join(session, "state.json"), &Options{
+			ProcessRunner: &mockRunner{}, GlobExpander: &mockGlob{}, Log: &mockLog{},
+		})
+		if !errors.Is(err, ErrAlreadyCompleted) {
+			t.Fatalf("err=%v, want ErrAlreadyCompleted so the run opens read-only", err)
+		}
+	})
+	t.Run("closed after the first check, before the lock", func(t *testing.T) {
 		session := newRun(t)
 		result, process, err := resume(session, func() {
 			if err := runlock.Close(session); err != nil {

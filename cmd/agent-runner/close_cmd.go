@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,11 +20,7 @@ func handleCloseCommand(args []string) int {
 		return 1
 	}
 	if err := runlock.Close(filepath.Dir(path)); err != nil {
-		if errors.Is(err, runlock.ErrRunActive) {
-			fmt.Fprintf(os.Stderr, "agent-runner: cannot close run %s: %v\n", args[0], err)
-			return 1
-		}
-		fmt.Fprintf(os.Stderr, "agent-runner: close run %s: %v\n", args[0], err)
+		fmt.Fprintf(os.Stderr, "agent-runner: cannot close run %s: %v\n", args[0], err)
 		return 1
 	}
 	if _, err := fmt.Fprintf(os.Stdout, "run %s closed\n", args[0]); err != nil {

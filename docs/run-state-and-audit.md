@@ -41,7 +41,9 @@ any other run.
 cannot run the command may create the marker directly:
 
 1. Take an exclusive `flock` on `<run dir>/lock` (create the file if needed).
-   If the lock file names a live PID, the run is active: do not close it.
+   After locking, confirm the path still refers to the file you locked;
+   otherwise release it and retry. If the lock file names a live PID, the run
+   is active: do not close it.
 2. Write the marker atomically, for example to a temporary file in the run
    directory followed by a rename to `closed`.
 3. Release the lock.

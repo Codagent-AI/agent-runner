@@ -83,3 +83,14 @@ Resuming a run SHALL NOT create the run's session directory; only a fresh run cr
 - **WHEN** `--resume <id>` targets an unfinished run whose directory and state are unchanged
 - **THEN** resume proceeds exactly as before
 
+### Requirement: Closing a run under its lock
+
+`agent-runner close <run-id>` SHALL take the run lock and write a `closed` marker file into the run directory atomically, then release the lock. It SHALL refuse with a non-zero exit, leaving the run unchanged, while a live runner holds the lock. Closing an already closed run SHALL succeed. A closed run SHALL remain readable for inspection, audit, and retention.
+
+#### Scenario: Close an interrupted run
+- **WHEN** `agent-runner close <id>` targets a run whose lock no live process holds
+- **THEN** the run directory contains the `closed` marker and the lock is released
+
+#### Scenario: Close an active run
+- **WHEN** `agent-runner close <id>` targets a run whose lock is held by a live runner
+- **THEN** the command exits non-zero and writes no marker

@@ -60,6 +60,22 @@ When `--resume <id>` is passed with a session ID for a completed run, it SHALL o
 - **WHEN** `--resume` is passed with more than one positional argument
 - **THEN** the runner exits with an error indicating resume mode accepts at most one argument (the session ID)
 
+### Requirement: Resume refuses a closed run
+
+When `--resume <id>` targets an unfinished run whose directory contains the `closed` marker, resume SHALL exit non-zero with an error naming the run and SHALL execute no step. Resume SHALL check the marker before taking the run lock and again once the lock is held, including when lock acquisition gives up while another process holds the lock. A completed run that is also closed SHALL still open in inspect mode.
+
+#### Scenario: Resume a closed run
+- **WHEN** `--resume <id>` targets an unfinished run carrying the `closed` marker
+- **THEN** the runner exits with `run is closed and cannot be resumed: <id>` and executes no step
+
+#### Scenario: Run closed while resume waits on the lock
+- **WHEN** another process holds the run lock, writes the `closed` marker, and releases the lock while resume waits for it
+- **THEN** resume exits with the closed-run error and executes no step
+
+#### Scenario: Completed closed run
+- **WHEN** `--resume <id>` targets a completed run carrying the `closed` marker
+- **THEN** the runner opens the run in inspect mode
+
 ### Requirement: Flatten CLI to single command
 
 The former command framework's `run`, `resume`, and `validate` subcommands SHALL remain removed. For fresh execution, the primary CLI form SHALL accept a version-free logical workflow name as a positional argument: `agent-runner [flags] <workflow-name> [params...]`. The lightweight `agent-runner run <workflow-name> ...` command form SHALL remain an alias for fresh execution. A workflow filename or filesystem path MUST NOT start a fresh run through either form. Global flags in the primary form MUST precede positional arguments. The `--resume` and `--validate` flags replace the former resume and validate subcommands.
