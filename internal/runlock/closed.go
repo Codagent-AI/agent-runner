@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/codagent/agent-runner/internal/stateio"
 )
 
 // ClosedMarkerName is the file in a run directory whose presence marks the run
@@ -17,6 +19,8 @@ const ClosedMarkerName = "closed"
 
 // ErrRunActive is returned by Close when a live runner holds the run lock.
 var ErrRunActive = errors.New("run is active")
+
+var syncRunDirectory = stateio.SyncDirectory
 
 // IsClosed reports whether sessionDir carries the closed marker.
 func IsClosed(sessionDir string) (bool, error) {
@@ -65,6 +69,11 @@ func Close(sessionDir string) error {
 	if err := os.Rename(tmpPath, filepath.Join(sessionDir, ClosedMarkerName)); err != nil {
 		_ = os.Remove(tmpPath)
 		return fmt.Errorf("write closed marker: %w", err)
+	}
+	// Without this, a crash can lose the renamed marker after Close reported
+	// success, and a later resume would execute the run.
+	if err := syncRunDirectory(sessionDir); err != nil {
+		return fmt.Errorf("sync closed marker: %w", err)
 	}
 	return nil
 }

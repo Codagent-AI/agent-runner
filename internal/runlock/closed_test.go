@@ -28,6 +28,30 @@ func TestCloseWritesMarkerAndReleasesLock(t *testing.T) {
 	}
 }
 
+// The renamed marker survives a crash only once the run directory is synced,
+// so Close must sync it after the rename and report a failed sync.
+func TestCloseSyncsRunDirectoryAfterPublishingMarker(t *testing.T) {
+	dir := t.TempDir()
+	prior := syncRunDirectory
+	t.Cleanup(func() { syncRunDirectory = prior })
+	failure := errors.New("injected directory sync failure")
+	synced := ""
+	syncRunDirectory = func(path string) error {
+		synced = path
+		if closed, err := IsClosed(path); err != nil || !closed {
+			t.Errorf("run directory synced before the marker was published: closed=%v err=%v", closed, err)
+		}
+		return failure
+	}
+
+	if err := Close(dir); !errors.Is(err, failure) {
+		t.Fatalf("Close() error = %v, want the directory sync failure", err)
+	}
+	if synced != dir {
+		t.Fatalf("synced %q, want the run directory %q", synced, dir)
+	}
+}
+
 func TestCloseRefusesActiveRun(t *testing.T) {
 	dir := t.TempDir()
 	if pid, err := Acquire(dir); err != nil || pid != 0 {

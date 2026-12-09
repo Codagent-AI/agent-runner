@@ -4,8 +4,10 @@ package stateio
 
 import "os"
 
-func syncDirectory(path string) error {
-	directory, err := os.Open(path) // #nosec G304 -- caller created the containing directory for its fixed output path.
+// SyncDirectory makes a file just created or renamed in path durable by
+// syncing the directory that holds its entry.
+func SyncDirectory(path string) error {
+	directory, err := os.Open(path) // #nosec G304 -- callers pass a directory they created or own.
 	if err != nil {
 		return err
 	}

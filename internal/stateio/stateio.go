@@ -13,7 +13,7 @@ import (
 
 const stateFileName = "state.json"
 
-var syncJSONDirectory = syncDirectory
+var syncJSONDirectory = SyncDirectory
 
 // WriteState writes the run state to a JSON file in the given directory.
 func WriteState(state *model.RunState, dir string) error {
