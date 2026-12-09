@@ -32,9 +32,9 @@ var ErrResumeStateChanged = errors.New("run state changed during resume; retry")
 // directory carries the closed marker (see runlock.ClosedMarkerName).
 var ErrRunClosed = errors.New("run is closed and cannot be resumed")
 
-// RefuseClosedRun returns ErrRunClosed, naming the run, when sessionDir has
+// refuseClosedRun returns ErrRunClosed, naming the run, when sessionDir has
 // been closed.
-func RefuseClosedRun(sessionDir string) error {
+func refuseClosedRun(sessionDir string) error {
 	closed, err := runlock.IsClosed(sessionDir)
 	if err != nil {
 		return err
@@ -43,6 +43,36 @@ func RefuseClosedRun(sessionDir string) error {
 		return fmt.Errorf("%w: %s", ErrRunClosed, filepath.Base(sessionDir))
 	}
 	return nil
+}
+
+// RefuseClosedResume returns ErrRunClosed, naming the run, when the run is
+// closed and a resume would still execute a step. A closed run that already
+// finished stays inspectable, as an open one does: its state or audit log
+// says it completed, or its last recorded step completed. A workflow that
+// cannot be resolved counts as steps left, so the closed run is refused.
+func RefuseClosedResume(stateFilePath string) error {
+	closedErr := refuseClosedRun(filepath.Dir(stateFilePath))
+	if !errors.Is(closedErr, ErrRunClosed) {
+		return closedErr
+	}
+	state, err := stateio.ReadState(stateFilePath)
+	if err == nil && (resumeAlreadyCompleted(stateFilePath, &state) || recordedStepsDone(&state)) {
+		return nil
+	}
+	return closedErr
+}
+
+// recordedStepsDone reports whether a resume would find no step left, as
+// PrepareResume resolves it.
+func recordedStepsDone(state *model.RunState) bool {
+	workflow, err := loadRecordedWorkflow(state.WorkflowFile)
+	if err != nil {
+		return false
+	}
+	resumeState := restoreResumeContext(state)
+	reopenLegacyTerminalRepairFrame(state, resumeState.repairFrame)
+	resolved, err := model.ResolveResumeStep(workflow.Steps, resumeState.fromStep, resumeState.completed, resumeState.repairFrame)
+	return err == nil && resolved.AllDone
 }
 
 // PrepareResume loads the workflow state from stateFilePath, resolves the
@@ -54,11 +84,10 @@ func PrepareResume(stateFilePath string, opts *Options) (*RunHandle, error) {
 		return nil, err
 	}
 
-	// A completed run stays inspectable even when closed.
-	if ResumeAlreadyCompleted(stateFilePath, &state) {
+	if resumeAlreadyCompleted(stateFilePath, &state) {
 		return nil, completedResumeError(&state, opts.Until)
 	}
-	if err := RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
+	if err := RefuseClosedResume(stateFilePath); err != nil {
 		return nil, err
 	}
 	snapshot, err := json.Marshal(state)
@@ -239,9 +268,7 @@ func reopenLegacyTerminalRepairFrame(state *model.RunState, frame *model.RepairF
 	}
 }
 
-// ResumeAlreadyCompleted reports whether the run is complete, by its state or
-// by a successful run_end in its audit log.
-func ResumeAlreadyCompleted(stateFilePath string, state *model.RunState) bool {
+func resumeAlreadyCompleted(stateFilePath string, state *model.RunState) bool {
 	if state.Completed {
 		return true
 	}

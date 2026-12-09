@@ -62,7 +62,7 @@ When `--resume <id>` is passed with a session ID for a completed run, it SHALL o
 
 ### Requirement: Resume refuses a closed run
 
-When `--resume <id>` targets an unfinished run whose directory contains the `closed` marker, resume SHALL exit non-zero with an error naming the run and SHALL execute no step. Resume SHALL check the marker before taking the run lock and again once the lock is held, including when lock acquisition gives up while another process holds the lock. A completed run that is also closed SHALL still open in inspect mode.
+When `--resume <id>` targets an unfinished run whose directory contains the `closed` marker, resume SHALL exit non-zero with an error naming the run and SHALL execute no step. Resume SHALL check the marker before taking the run lock and again once the lock is held, including when lock acquisition gives up while another process holds the lock. A closed run that already finished SHALL still open in inspect mode, as an open run does: its state or audit log records completion, or its last recorded step completed before the run was finalized.
 
 #### Scenario: Resume a closed run
 - **WHEN** `--resume <id>` targets an unfinished run carrying the `closed` marker

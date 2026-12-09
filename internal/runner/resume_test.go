@@ -1043,6 +1043,40 @@ steps:
 	}
 }
 
+// A closed run whose last step completed, but which was never finalized, is
+// finished like an open one, so it stays inspectable instead of refused.
+func TestPrepareResume_ClosedRunWithLastStepCompletedIsAlreadyCompleted(t *testing.T) {
+	dir := t.TempDir()
+	workflowPath := filepath.Join(dir, "deploy-v1.0.yaml")
+	workflow := `name: deploy
+steps:
+  - id: ship
+    command: echo ship
+`
+	if err := os.WriteFile(workflowPath, []byte(workflow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state := model.RunState{
+		WorkflowFile: workflowPath,
+		WorkflowName: "deploy",
+		WorkflowHash: stateio.ComputeWorkflowHash(workflow),
+		CurrentStep: model.CurrentStep{
+			Nested: &model.NestedStepState{StepID: "ship", Completed: true},
+		},
+	}
+	if err := stateio.WriteState(&state, dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := runlock.Close(dir); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := PrepareResume(filepath.Join(dir, "state.json"), &Options{})
+	if !errors.Is(err, ErrAlreadyCompleted) {
+		t.Fatalf("PrepareResume error = %v, want ErrAlreadyCompleted so the run opens read-only", err)
+	}
+}
+
 func TestPrepareResume_MissingDefinitionUsesSuccessfulAuditCompletion(t *testing.T) {
 	dir := t.TempDir()
 	state := model.RunState{

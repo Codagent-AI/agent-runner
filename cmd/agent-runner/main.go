@@ -952,12 +952,9 @@ func handleResumeOptions(sessionID, until string, liveOpts liveTUIOptions, profi
 		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
 		return 1
 	}
-	if !runner.ResumeAlreadyCompleted(stateFilePath, &state) {
-		// A completed run stays inspectable even when closed.
-		if err := runner.RefuseClosedRun(filepath.Dir(stateFilePath)); err != nil {
-			fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
-			return 1
-		}
+	if err := runner.RefuseClosedResume(stateFilePath); err != nil {
+		fmt.Fprintf(os.Stderr, "agent-runner: %v\n", err)
+		return 1
 	}
 	if override.Name == "" && state.ProfileSet != "" {
 		override = config.ProfileOverride{Name: state.ProfileSet, Origin: config.OriginState}
