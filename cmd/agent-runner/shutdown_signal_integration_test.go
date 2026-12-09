@@ -95,14 +95,12 @@ func TestHeadlessRunShutdownSignalsTerminateAgentProcessGroup(t *testing.T) {
 			if err := cmd.Start(); err != nil {
 				t.Fatalf("start runner: %v", err)
 			}
+			t.Cleanup(func() { _ = cmd.Process.Kill() })
 			exited := make(chan error, 1)
 			go func() { exited <- cmd.Wait() }()
 
 			pgid := waitForAgentPID(t, pidFile, exited, &out)
-			t.Cleanup(func() {
-				_ = cmd.Process.Kill()
-				_ = syscall.Kill(-pgid, syscall.SIGKILL)
-			})
+			t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
 			if err := cmd.Process.Signal(tt.sig); err != nil {
 				t.Fatalf("signal runner: %v", err)
 			}
