@@ -31,9 +31,11 @@ Important files:
 
 ## Closed Runs
 
-A run directory that contains a file named `closed` is closed: `--resume`
-refuses it with a non-zero exit and executes no step. Only the file's presence
-matters; `agent-runner close` writes `closed_at: <RFC 3339 UTC time>` into it
+A run directory that contains a file named `closed` is closed: `--resume` of an
+unfinished closed run exits non-zero and executes no step. A closed run that
+already finished, including one whose last step completed before the run was
+finalized, still opens its read-only inspection view, as described in the
+[CLI reference](cli-reference.md). Only the file's presence matters; `agent-runner close` writes `closed_at: <RFC 3339 UTC time>` into it
 for reference. Status, inspection, audit, and retention treat a closed run like
 any other run.
 
@@ -44,8 +46,11 @@ cannot run the command may create the marker directly:
    After locking, confirm the path still refers to the file you locked;
    otherwise release it and retry. If the lock file names a live PID, the run
    is active: do not close it.
-2. Write the marker atomically, for example to a temporary file in the run
-   directory followed by a rename to `closed`.
+2. Write the marker atomically and durably: write a temporary file in the run
+   directory, sync it, rename it to `closed`, and then sync the run directory.
+   Without the directory sync, a crash can lose the marker and a later resume
+   would execute the run. If either sync fails, do not report the run as
+   closed.
 3. Release the lock.
 
 A resume re-checks the marker after it acquires the lock, so a resume waiting
