@@ -289,23 +289,8 @@ func (r *realProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexe
 			return iexec.ProcessResult{}, err
 		}
 		options.NotifyStarted()
-		err := c.Wait()
-		result := iexec.ProcessResult{Started: true, ExitCode: -1, Stdout: stdoutBuf.String(), Stderr: stderrBuf.String()}
-		exitCode := 0
-		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return result, err
-			}
-			if ctxErr := ctx.Err(); ctxErr != nil {
-				return result, ctxErr
-			}
-			if exitErr, ok := err.(*exec.ExitError); ok {
-				exitCode = exitErr.ExitCode()
-			} else {
-				return result, err
-			}
-		}
-		return iexec.ProcessResult{Started: true, ExitCode: exitCode, Stdout: stdoutBuf.String(), Stderr: stderrBuf.String()}, nil
+		exitCode, err := agentExitCode(ctx, c.Wait())
+		return iexec.ProcessResult{Started: true, ExitCode: exitCode, Stdout: stdoutBuf.String(), Stderr: stderrBuf.String()}, err
 	}
 
 	stdout, closeStdout := wrapAgentWriter(os.Stdout, options.StdoutWrapper)
@@ -318,23 +303,26 @@ func (r *realProcessRunner) RunAgent(options *iexec.AgentProcessOptions) (_ iexe
 		return iexec.ProcessResult{}, err
 	}
 	options.NotifyStarted()
-	err := c.Wait()
-	result := iexec.ProcessResult{Started: true, ExitCode: -1}
-	exitCode := 0
-	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return result, err
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return result, ctxErr
-		}
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		} else {
-			return result, err
-		}
+	exitCode, err := agentExitCode(ctx, c.Wait())
+	return iexec.ProcessResult{Started: true, ExitCode: exitCode}, err
+}
+
+// agentExitCode maps the agent's Wait error to its exit code. Cancellation and
+// any failure other than a non-zero exit return exit code -1 with the error.
+func agentExitCode(ctx context.Context, waitErr error) (int, error) {
+	if waitErr == nil {
+		return 0, nil
 	}
-	return iexec.ProcessResult{Started: true, ExitCode: exitCode}, nil
+	if errors.Is(waitErr, context.Canceled) || errors.Is(waitErr, context.DeadlineExceeded) {
+		return -1, waitErr
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return -1, ctxErr
+	}
+	if exitErr, ok := waitErr.(*exec.ExitError); ok {
+		return exitErr.ExitCode(), nil
+	}
+	return -1, waitErr
 }
 
 func wrapAgentWriter(writer io.Writer, wrapper func(io.Writer) io.Writer) (wrappedWriter io.Writer, cleanup func()) {
