@@ -46,7 +46,7 @@ skipped_gates_reason() {
       0) gated="$gated $commit" ;;
       2) ;;
       *)
-        printf 'required gates did not run: Agent Validator reported no_applicable_gates and could not check gates for commit %s (detect exit %s)\n' "$commit" "$detect_status"
+        printf 'required gates did not run: Agent Validator reported no_applicable_gates and could not check gates for commit %s since task baseline %s (detect exit %s); commits found to change gated files before it:%s\n' "$commit" "$baseline" "$detect_status" "${gated:- none}"
         return
         ;;
     esac

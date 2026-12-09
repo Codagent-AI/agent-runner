@@ -415,6 +415,39 @@ func TestRunValidatorNoApplicableGatesAfterCommittedTaskWork(t *testing.T) {
 	}
 }
 
+// A detect failure after an earlier gated commit must still name the baseline
+// and that commit, as every skipped-gates failure does.
+func TestRunValidatorDetectFailureKeepsBaselineAndGatedCommits(t *testing.T) {
+	repo, start := gitRepo(t)
+	var commits []string
+	for _, name := range []string{"a.go", "b.go"} {
+		mustWriteFile(t, filepath.Join(repo, name), "package main\n")
+		runGit(t, repo, "add", name)
+		runGit(t, repo, "commit", "-q", "-m", "task work "+name)
+		commits = append(commits, gitHead(t, repo))
+	}
+	bin := t.TempDir()
+	resultFile := filepath.Join(bin, "result.txt")
+	writeFakeBinary(t, bin, "runner", "#!/bin/sh\njq -r --arg key \"$3\" '.[$key] // \"\"'\n")
+	// detect reports gates for the first commit and fails for the second.
+	writeFakeBinary(t, bin, "validator", "#!/bin/sh\ncase \"$1\" in\n  run) echo 'Status: no_applicable_gates';;\n  detect) [ \"$3\" = "+commits[0]+" ] && exit 0; exit 1;;\nesac\n")
+	input := `{"result_file":` + strconv.Quote(resultFile) + `,"baseline":` + strconv.Quote(start) + `}`
+
+	output, err := runScriptIn(t, coreRunValidatorScript(t), repo, input, "AGENT_RUNNER_EXECUTABLE="+filepath.Join(bin, "runner"), "AGENT_RUNNER_VALIDATOR_EXECUTABLE="+filepath.Join(bin, "validator"))
+	if err == nil {
+		t.Fatalf("run-validator = %q, want failure", output)
+	}
+	got, err := os.ReadFile(resultFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"FAIL\nrequired gates did not run", start, commits[0], commits[1]} {
+		if !strings.Contains(string(got), want) {
+			t.Fatalf("result file = %q, want it to contain %q", got, want)
+		}
+	}
+}
+
 func TestRunValidatorReadsTaskAndResultFileFromSameInput(t *testing.T) {
 	dir := t.TempDir()
 	resultFile := filepath.Join(dir, "result.txt")
