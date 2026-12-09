@@ -217,6 +217,39 @@ func TestReapCanceledKeepsCancellationGraceDeadline(t *testing.T) {
 	}
 }
 
+// RunAgent calls Cancel after ErrWaitDelay while the context is still live:
+// the agent exited, but a descendant kept an output pipe open.
+func TestReapCanceledForcesGroupCanceledWithLiveContext(t *testing.T) {
+	sent := recordSignals(t, func() bool { return false })
+	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}
+	supervisor := ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true, TerminationGrace: 20 * time.Millisecond})
+
+	if err := command.Cancel(); err != nil {
+		t.Fatal(err)
+	}
+	err := supervisor.ReapCanceled(context.Background())
+
+	if !errors.Is(err, ErrAgentGroupSurvived) {
+		t.Fatalf("error = %v, want surviving group", err)
+	}
+	if got := countSignals(sent(), syscall.SIGKILL); got != 1 {
+		t.Fatalf("SIGKILL sent %d times, want 1", got)
+	}
+}
+
+func TestReapCanceledLeavesCompletedGroupWithoutTermination(t *testing.T) {
+	sent := recordSignals(t, func() bool { return false })
+	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}
+	supervisor := ConfigureAgentCommand(command, AgentProcessSupervision{ProcessGroup: true})
+
+	if err := supervisor.ReapCanceled(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := sent(); len(got) != 0 {
+		t.Fatalf("signals sent = %v, want none", got)
+	}
+}
+
 func TestCancelLeavesSIGKILLToReaping(t *testing.T) {
 	sent := recordSignals(t, func() bool { return false })
 	command := &stdexec.Cmd{Process: &os.Process{Pid: 4242}}

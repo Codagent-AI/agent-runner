@@ -67,9 +67,10 @@ var signalProcess = syscall.Kill
 // after SIGKILL is reported. Cancellation only sends SIGTERM: escalation lives
 // here alone, because only reaping knows whether the group is gone, and a
 // process-group ID may be reused once it is. Call it after the command has been
-// waited on; it does nothing without a cancellation.
+// waited on; it does nothing unless the context was canceled or Cancel sent the
+// group SIGTERM, which can happen with a live context after ErrWaitDelay.
 func (s *AgentGroupSupervisor) ReapCanceled(ctx context.Context) error {
-	if s == nil || ctx.Err() == nil || s.command.Process == nil {
+	if s == nil || s.command.Process == nil {
 		return nil
 	}
 	processGroupID := s.command.Process.Pid
@@ -77,6 +78,9 @@ func (s *AgentGroupSupervisor) ReapCanceled(ctx context.Context) error {
 	termDeadline := s.termDeadline
 	s.mu.Unlock()
 	if termDeadline.IsZero() {
+		if ctx.Err() == nil {
+			return nil
+		}
 		if errors.Is(signalProcess(-processGroupID, syscall.SIGTERM), syscall.ESRCH) {
 			return nil
 		}
