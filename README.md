@@ -2,6 +2,8 @@
 
 > [!IMPORTANT]
 > **Agent Runner is no longer under active development.** Its work goes on in [Agent Workflows](https://github.com/Codagent-AI/agent-workflows), Codagent's workflows ported to [Archon](https://github.com/coleam00/Archon). It gets no new features or fixes, and its pull requests won't be merged. [Read why, and what replaces each part](https://codagent.dev/agent-runner).
+>
+> To keep using Agent Runner, see [lbardelli/agent-runner](https://github.com/lbardelli/agent-runner), a community fork maintained by lbardelli. Codagent doesn't maintain or review it.
 
 Agent Runner is a local workflow runner for coding agents.
 
