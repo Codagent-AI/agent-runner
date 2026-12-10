@@ -74,7 +74,7 @@ That means workflows can use subscription-backed CLIs and local filesystem/git c
 
 ## Documentation
 
-The Markdown docs in [`docs/`](docs/) are the source of truth for the documentation site.
+The docs are the Markdown files in [`docs/`](docs/). codagent.dev no longer publishes them.
 
 - [Introduction](docs/introduction.md)
 - [Quickstart](docs/quickstart.md)
