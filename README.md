@@ -1,5 +1,8 @@
 # Agent Runner
 
+> [!IMPORTANT]
+> **Agent Runner is no longer under active development.** Its work goes on in [Agent Workflows](https://github.com/Codagent-AI/agent-workflows), Codagent's workflows ported to [Archon](https://github.com/coleam00/Archon). It gets no new features or fixes, and its pull requests won't be merged. [Read why, and what replaces each part](https://codagent.dev/agent-runner).
+
 Agent Runner is a local workflow runner for coding agents.
 
 It lets you define multi-step workflows - plan, implement, validate, fix, review, open a PR - and run those steps through the agent CLIs you already use: Claude Code, Codex, Copilot, Cursor, and OpenCode.
